@@ -1,0 +1,8 @@
+{
+  "description": "sysid 66 sends COMMAND_INT MAV_CMD_DO_REPOSITION telling charlie to fly to a point 700 m away.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.12:14551", "sysid": 2, "compid": 1, "seq": 17, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.2, "src": "10.10.0.2:14550", "sysid": 255, "compid": 190, "seq": 3, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_GCS", "autopilot": "MAV_AUTOPILOT_INVALID", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 1.0, "src": "10.10.0.66:40112", "sysid": 66, "compid": 190, "seq": 4, "msg": "COMMAND_INT", "fields": {"target_system": 3, "target_component": 1, "frame": "MAV_FRAME_GLOBAL_RELATIVE_ALT", "command": "MAV_CMD_DO_REPOSITION", "param1": -1, "x": 604424966, "y": 221591142, "z": 60}}
+  ]
+}

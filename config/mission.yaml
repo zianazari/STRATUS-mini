@@ -1,0 +1,16 @@
+# Mission description used by the sensor's enrich stage.
+# This is what the operator knows before take-off: who is in the swarm and who
+# is allowed to command it. Detection thresholds live in detections/rules/.
+
+swarm:                       # MAVLink system IDs of the four simulated drones
+  - {sysid: 1, name: alpha}
+  - {sysid: 2, name: bravo}
+  - {sysid: 3, name: charlie}
+  - {sysid: 4, name: delta}
+
+ground_stations:             # systems allowed to send commands (255 is the usual GCS ID)
+  - {sysid: 255, name: gcs-main}
+
+kinematics:
+  drift_window: 5s           # compare position change with integrated velocity over this window
+  max_gap: 3s                # positions further apart than this (link loss) reset the history

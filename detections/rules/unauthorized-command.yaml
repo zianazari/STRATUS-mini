@@ -1,0 +1,26 @@
+id: unauthorized-command
+title: MAVLink command from a system that is not an authorized ground station
+description: >
+  A command-type message (COMMAND_LONG, COMMAND_INT, SET_MODE or a position
+  setpoint) came from a MAVLink system ID that the mission config does not list
+  as a ground station. Unsigned MAVLink accepts commands from anyone who can
+  reach the link, so an attacker with a radio or network foothold can arm,
+  disarm, land or redirect a drone. This rule trusts the system ID in the frame,
+  which the sender chooses: an attacker who copies the ground station's ID
+  (255) is not caught here. MAVLink 2 message signing is the real fix.
+severity: high
+mitre: [T1692.001]
+runbook: docs/runbooks.md#unauthorized-command
+suppress: 10s
+match:
+  all:
+    - field: msg
+      in:
+        - COMMAND_LONG
+        - COMMAND_INT
+        - SET_MODE
+        - SET_POSITION_TARGET_LOCAL_NED
+        - SET_POSITION_TARGET_GLOBAL_INT
+    - not:
+        field: src.role
+        equals: gcs

@@ -1,0 +1,19 @@
+{
+  "description": "charlie (sysid 3) flies north at 8 m/s; at t=3.0 s its reported position jumps 200 m east while its velocity still says 8 m/s north. Implied speed is ~800 m/s.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 40, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600000, "lat": 604380000, "lon": 221500055, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.25, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 41, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600250, "lat": 604380190, "lon": 221500053, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.5, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 42, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600500, "lat": 604380378, "lon": 221500049, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.75, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 43, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600750, "lat": 604380564, "lon": 221500042, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.0, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 44, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601000, "lat": 604380746, "lon": 221500033, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.25, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 45, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601250, "lat": 604380925, "lon": 221500022, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.5, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 46, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601500, "lat": 604381101, "lon": 221500010, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.75, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 47, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601750, "lat": 604381273, "lon": 221499998, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.0, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 48, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602000, "lat": 604381444, "lon": 221499985, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.25, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 49, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602250, "lat": 604381614, "lon": 221499974, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.5, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 50, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602500, "lat": 604381784, "lon": 221499964, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.75, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 51, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602750, "lat": 604381957, "lon": 221499955, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 3.0, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 52, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 603000, "lat": 604382132, "lon": 221536406, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 3.25, "src": "10.10.0.13:14551", "sysid": 3, "compid": 1, "seq": 53, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 603250, "lat": 604382311, "lon": 221536403, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}}
+  ]
+}

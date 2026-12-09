@@ -1,0 +1,21 @@
+{
+  "description": "alpha's link drops for 10 s and comes back ~80 m further north. A gap longer than max_gap resets the history instead of being read as a jump.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 60, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600000, "lat": 604380000, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 61, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600250, "lat": 604380180, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 62, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600500, "lat": 604380360, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 63, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600750, "lat": 604380540, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 64, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601000, "lat": 604380719, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 65, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601250, "lat": 604380899, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 66, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601500, "lat": 604381079, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 67, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601750, "lat": 604381259, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 12.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 140, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 612000, "lat": 604388633, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 12.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 141, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 612250, "lat": 604388813, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 12.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 142, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 612500, "lat": 604388993, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 12.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 143, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 612750, "lat": 604389173, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 13.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 144, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 613000, "lat": 604389353, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 13.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 145, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 613250, "lat": 604389533, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 13.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 146, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 613500, "lat": 604389713, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 13.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 147, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 613750, "lat": 604389893, "lon": 221500000, "alt": 120000, "relative_alt": 60000, "vx": 800, "vy": 0, "vz": 0, "hdg": 0}}
+  ]
+}

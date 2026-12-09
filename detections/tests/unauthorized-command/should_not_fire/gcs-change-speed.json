@@ -1,0 +1,8 @@
+{
+  "description": "The ground station broadcasts MAV_CMD_DO_CHANGE_SPEED (target_system 0 = all) to slow the formation to 6 m/s.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.12:14551", "sysid": 2, "compid": 1, "seq": 17, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.2, "src": "10.10.0.2:14550", "sysid": 255, "compid": 190, "seq": 3, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_GCS", "autopilot": "MAV_AUTOPILOT_INVALID", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 1.0, "src": "10.10.0.2:14550", "sysid": 255, "compid": 190, "seq": 4, "msg": "COMMAND_LONG", "fields": {"target_system": 0, "target_component": 1, "command": "MAV_CMD_DO_CHANGE_SPEED", "confirmation": 0, "param1": 1, "param2": 6, "param3": -1}}
+  ]
+}

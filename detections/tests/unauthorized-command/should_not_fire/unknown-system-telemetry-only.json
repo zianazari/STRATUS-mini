@@ -1,0 +1,9 @@
+{
+  "description": "An unknown system (sysid 66) sends HEARTBEAT and SYS_STATUS but no commands, e.g. a second laptop running a ground-station app in view-only mode. Its presence alone is not a command.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.12:14551", "sysid": 2, "compid": 1, "seq": 17, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.2, "src": "10.10.0.2:14550", "sysid": 255, "compid": 190, "seq": 3, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_GCS", "autopilot": "MAV_AUTOPILOT_INVALID", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 1.0, "src": "10.10.0.66:40112", "sysid": 66, "compid": 190, "seq": 0, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_GCS", "autopilot": "MAV_AUTOPILOT_INVALID", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 1.5, "src": "10.10.0.66:40112", "sysid": 66, "compid": 190, "seq": 1, "msg": "SYS_STATUS", "fields": {"voltage_battery": 12600, "current_battery": -1, "battery_remaining": -1}}
+  ]
+}

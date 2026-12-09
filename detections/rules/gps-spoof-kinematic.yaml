@@ -1,0 +1,33 @@
+id: gps-spoof-kinematic
+title: Drone position disagrees with its own velocity (possible GNSS spoofing)
+description: >
+  A swarm drone reported a position it could not have reached: either it moved
+  faster between two reports than any of our airframes can fly (a jump), or over
+  the last few seconds its position moved away from where its own reported
+  velocity says it should be (a drift). GNSS spoofing that pulls the position
+  without the inertial velocity following produces exactly this. It also fires
+  on a badly failing GPS receiver, so check the drone's GPS health before
+  treating it as an attack. A careful spoofer who shifts position and velocity
+  together passes this check; the swarm-consistency rule (M2) covers that case.
+  ATT&CK mapping: the attack hits the GNSS receiver over radio, but what the
+  network sees is a false reporting message, which is the closest ATT&CK for
+  ICS technique (T1692.002 Unauthorized Message: Reporting Message).
+severity: high
+mitre: [T1692.002]
+runbook: docs/runbooks.md#gps-spoof-kinematic
+suppress: 30s
+match:
+  all:
+    - field: msg
+      equals: GLOBAL_POSITION_INT
+    - field: src.role
+      equals: swarm
+    - any:
+        # Jump: our quadcopters top out near 20 m/s; 30 m/s leaves headroom
+        # for GPS noise and sprints.
+        - field: kin.implied_speed_mps
+          gt: 30
+        # Drift: more than 10 m of movement over ~5 s that the reported
+        # velocity does not explain (about 2 m/s of unexplained motion).
+        - field: kin.drift_m
+          gt: 10

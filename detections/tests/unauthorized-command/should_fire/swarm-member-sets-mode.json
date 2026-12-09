@@ -1,0 +1,8 @@
+{
+  "description": "delta (a swarm drone, sysid 4) sends SET_MODE to alpha. In this mission only the ground station commands, so a drone issuing commands suggests a compromised member or a spoofed ID.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.12:14551", "sysid": 2, "compid": 1, "seq": 17, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.2, "src": "10.10.0.2:14550", "sysid": 255, "compid": 190, "seq": 3, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_GCS", "autopilot": "MAV_AUTOPILOT_INVALID", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 1.0, "src": "10.10.0.14:14551", "sysid": 4, "compid": 1, "seq": 88, "msg": "SET_MODE", "fields": {"target_system": 1, "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "custom_mode": 393216}}
+  ]
+}
