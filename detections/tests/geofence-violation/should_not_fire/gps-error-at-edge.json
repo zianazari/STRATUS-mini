@@ -1,0 +1,21 @@
+{
+  "description": "alpha hovers right at the eastern edge; GPS error puts it 1-2 m outside, within the 3 m margin.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 0, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600000, "lat": 604380000, "lon": 221547576, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 1, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600250, "lat": 604380000, "lon": 221547667, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 2, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600500, "lat": 604380000, "lon": 221547758, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 3, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600750, "lat": 604380000, "lon": 221547576, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 4, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601000, "lat": 604380000, "lon": 221547667, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 5, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601250, "lat": 604380000, "lon": 221547758, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 6, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601500, "lat": 604380000, "lon": 221547576, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 7, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601750, "lat": 604380000, "lon": 221547667, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 8, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602000, "lat": 604380000, "lon": 221547758, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 9, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602250, "lat": 604380000, "lon": 221547576, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 10, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602500, "lat": 604380000, "lon": 221547667, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 2.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 11, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 602750, "lat": 604380000, "lon": 221547758, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 3.0, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 12, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 603000, "lat": 604380000, "lon": 221547576, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 3.25, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 13, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 603250, "lat": 604380000, "lon": 221547667, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 3.5, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 14, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 603500, "lat": 604380000, "lon": 221547758, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 3.75, "src": "10.10.0.11:14551", "sysid": 1, "compid": 1, "seq": 15, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 603750, "lat": 604380000, "lon": 221547576, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}}
+  ]
+}

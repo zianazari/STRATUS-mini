@@ -1,0 +1,24 @@
+id: heartbeat-flood
+title: HEARTBEAT flood (denial of service against the ground station or link)
+description: >
+  MAVLink systems send one HEARTBEAT per second. Far more than that from one
+  system ID, or from one IP address across many system IDs, saturates the
+  radio link and the ground station's message handling, and can hide real
+  drones in the noise. Thresholds: more than 10 per second from one system,
+  or more than 50 per second from one IP (room for a router carrying a whole
+  swarm). Averaged over rates.window (2 s), so a short burst while a ground
+  station reconnects does not fire. ATT&CK: T0814 Denial of Service.
+severity: medium
+mitre: [T0814]
+runbook: docs/runbooks.md#heartbeat-flood
+suppress: 30s
+group_by: [src_ip]
+match:
+  all:
+    - field: msg
+      equals: HEARTBEAT
+    - any:
+        - field: rate.heartbeat_per_s_sysid
+          gt: 10
+        - field: rate.heartbeat_per_s_src_ip
+          gt: 50

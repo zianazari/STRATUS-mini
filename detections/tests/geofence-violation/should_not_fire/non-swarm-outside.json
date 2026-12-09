@@ -1,0 +1,13 @@
+{
+  "description": "A system outside the swarm (sysid 66) is 400 m east of centre. The geofence applies to our drones only.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 0, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600000, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.25, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 1, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600250, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.5, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 2, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600500, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 0.75, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 3, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 600750, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.0, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 4, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601000, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.25, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 5, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601250, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.5, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 6, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601500, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}},
+    {"t": 1.75, "src": "10.10.0.66:40112", "sysid": 66, "compid": 1, "seq": 7, "msg": "GLOBAL_POSITION_INT", "fields": {"time_boot_ms": 601750, "lat": 604380000, "lon": 221572913, "alt": 120000, "relative_alt": 60000, "vx": 0, "vy": 0, "vz": 0, "hdg": 0}}
+  ]
+}

@@ -72,3 +72,18 @@ func TestMultiKeepsGoing(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMemoryRing(t *testing.T) {
+	m := NewMemory(3)
+	for i := range 5 {
+		_ = m.WriteAlert(context.Background(), event.Alert{ID: string(rune('a' + i))})
+	}
+	all, last := m.After(0)
+	if last != 5 || len(all) != 3 || all[0].Seq != 3 || all[0].ID != "c" {
+		t.Fatalf("last=%d all=%+v", last, all)
+	}
+	newer, _ := m.After(4)
+	if len(newer) != 1 || newer[0].ID != "e" {
+		t.Fatalf("after 4: %+v", newer)
+	}
+}

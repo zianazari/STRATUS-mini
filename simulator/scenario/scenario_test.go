@@ -18,13 +18,13 @@ func TestExpectationsNameRealRules(t *testing.T) {
 			t.Errorf("duplicate scenario %s", s.Name)
 		}
 		seen[s.Name] = true
-		if s.Kind == Attack && len(s.Expect) == 0 {
-			t.Errorf("%s: attack without expectations", s.Name)
+		if s.Kind == Attack && len(s.Expect) == 0 && s.MinMalformed == 0 {
+			t.Errorf("%s: attack with nothing to check", s.Name)
 		}
 		if s.Kind == Benign && len(s.Expect) != 0 {
 			t.Errorf("%s: benign scenario expects alerts", s.Name)
 		}
-		for _, e := range s.Expect {
+		for _, e := range append(append([]Expect{}, s.Expect...), s.Allow...) {
 			if _, err := os.Stat(filepath.Join("../../detections/rules", e.RuleID+".yaml")); err != nil {
 				t.Errorf("%s: rule %s not found", s.Name, e.RuleID)
 			}
@@ -39,7 +39,7 @@ func TestEvasiveManoeuvreIsFastButPlausible(t *testing.T) {
 	d := swarm.Formation()[1]
 	pos := func(tt float64) (float64, float64) {
 		n, e := d.TruePosition(tt)
-		dn, de := s.Manoeuvre(2, tt-10)
+		dn, de := s.Manoeuvre(2, tt-10, n, e)
 		return n + dn, e + de
 	}
 	peak := 0.0

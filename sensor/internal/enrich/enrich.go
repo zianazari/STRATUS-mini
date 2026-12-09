@@ -1,14 +1,27 @@
 // Package enrich is the stateful filter. Rules look at one event at a time;
-// attacks such as GPS spoofing only show up against history. enrich keeps the
-// per-drone history and writes what it concludes into the event (src.*,
-// kin.*), so the rules stay declarative and testable.
+// drone attacks only show up against history. enrich keeps per-drone and
+// per-link history and writes what it concludes into the event, so the rules
+// stay declarative and testable:
 //
-// An Enricher is not safe for concurrent use: the pipeline runs it in a
-// single goroutine, which also keeps per-drone ordering intact.
+//	src.*    who the sender claims to be (mission config)       every frame
+//	link.*   sequence numbers and drone clock, for replay        every frame
+//	rate.*   heartbeat frequency, for floods                     HEARTBEAT
+//	kin.*    position vs own velocity, for GNSS spoofing         GLOBAL_POSITION_INT
+//	geo.*    position vs geofence                                GLOBAL_POSITION_INT, swarm
+//	swarm.*  position vs neighbours and formation                GLOBAL_POSITION_INT, swarm
+//
+// A position whose drone clock is older than one already seen (a replay or a
+// reordered packet) gets link.* but no kin/geo/swarm: it is not where the
+// drone is now, and judging it would only produce noise in other rules.
+//
+// The pipeline calls Enrich from one goroutine, which keeps per-drone order.
+// A mutex makes Reset safe to call from the HTTP handler.
 package enrich
 
 import (
 	"math"
+	"sync"
+	"time"
 
 	"stratus-mini/sensor/internal/config"
 	"stratus-mini/sensor/internal/event"
@@ -16,39 +29,90 @@ import (
 
 // Enricher holds the state.
 type Enricher struct {
-	roles  map[int]event.Source
-	window float64 // seconds
-	maxGap float64 // seconds
-	tracks map[int]*track
+	mu      sync.Mutex
+	mission *config.Mission
+	roles   map[int]event.Source
+	slots   map[int]config.Slot
+	fence   *fence
+
+	// state, cleared by Reset
+	tracks  map[int]*track         // kinematics, per sysid
+	links   map[linkKey]*linkState // sequence numbers, per sysid/compid
+	clocks  map[int]*clockState    // drone clock, per sysid
+	hbSysID map[int][]time.Time    // heartbeat times, per sysid
+	hbSrcIP map[string][]time.Time // heartbeat times, per source IP
+	latest  map[int]swarmPos       // last accepted position, per swarm sysid
+	ref     *sample                // projection origin for the swarm check
+	events  int
 }
 
 // New builds an Enricher from the mission config.
 func New(m *config.Mission) *Enricher {
-	e := &Enricher{
-		roles:  map[int]event.Source{},
-		window: m.Kinematics.DriftWindow.Seconds(),
-		maxGap: m.Kinematics.MaxGap.Seconds(),
-		tracks: map[int]*track{},
-	}
+	e := &Enricher{mission: m, roles: map[int]event.Source{}, slots: map[int]config.Slot{}}
 	for _, s := range m.Swarm {
 		e.roles[s.SysID] = event.Source{Role: "swarm", Name: s.Name}
+		if s.Slot != nil {
+			e.slots[s.SysID] = *s.Slot
+		}
 	}
 	for _, s := range m.GroundStations {
 		e.roles[s.SysID] = event.Source{Role: "gcs", Name: s.Name}
 	}
+	if m.Geofence != nil {
+		e.fence = newFence(m.Geofence)
+	}
+	e.reset()
 	return e
+}
+
+// Reset forgets all history (used by the attack harness between scenarios).
+func (e *Enricher) Reset() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.reset()
+}
+
+func (e *Enricher) reset() {
+	e.tracks = map[int]*track{}
+	e.links = map[linkKey]*linkState{}
+	e.clocks = map[int]*clockState{}
+	e.hbSysID = map[int][]time.Time{}
+	e.hbSrcIP = map[string][]time.Time{}
+	e.latest = map[int]swarmPos{}
+	e.ref = nil
+	e.events = 0
 }
 
 // Enrich annotates ev in place.
 func (e *Enricher) Enrich(ev *event.Event) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
 	src, ok := e.roles[ev.SysID]
 	if !ok {
 		src = event.Source{Role: "unknown"}
 	}
 	ev.Src = &src
 
-	if ev.Msg == "GLOBAL_POSITION_INT" {
-		e.kinematics(ev)
+	e.link(ev)
+	if ev.Msg == "HEARTBEAT" {
+		e.rate(ev)
+	}
+	if ev.Msg == "GLOBAL_POSITION_INT" && !ev.Link.ClockRegressed {
+		if s, ok := toSample(ev.Fields); ok {
+			e.kinematics(ev, s)
+			if src.Role == "swarm" {
+				e.geo(ev, s)
+				e.swarm(ev, s)
+			}
+		}
+	}
+
+	// Rate maps are keyed by source IP, which an attacker controls; sweep
+	// idle entries now and then so they cannot grow without bound.
+	e.events++
+	if e.events%10000 == 0 {
+		e.sweep(ev.TS)
 	}
 }
 
@@ -57,65 +121,7 @@ type sample struct {
 	t        float64 // seconds since the drone booted (time_boot_ms)
 	lat, lon float64 // degrees
 	vn, ve   float64 // reported velocity north/east, m/s
-}
-
-type track struct{ samples []sample } // oldest first, covering at most the drift window
-
-func (e *Enricher) kinematics(ev *event.Event) {
-	s, ok := toSample(ev.Fields)
-	if !ok {
-		return
-	}
-	tr := e.tracks[ev.SysID]
-	if tr == nil {
-		tr = &track{}
-		e.tracks[ev.SysID] = tr
-	}
-	if len(tr.samples) == 0 {
-		tr.samples = append(tr.samples, s)
-		return
-	}
-	last := tr.samples[len(tr.samples)-1]
-	dt := s.t - last.t
-	switch {
-	case dt <= 0:
-		// Older than what we have: a duplicate, an out-of-order packet or a
-		// reboot. Replay is a different rule's job; do not let it corrupt
-		// the history or produce a nonsense speed.
-		return
-	case dt > e.maxGap:
-		// Link loss: the drone may have flown anywhere meanwhile.
-		tr.samples = append(tr.samples[:0], s)
-		return
-	}
-
-	step := distance(last, s)
-	k := &event.Kinematics{
-		DT:            round(dt),
-		StepM:         round(step),
-		ImpliedSpeed:  round(step / dt),
-		ReportedSpeed: round(math.Hypot(s.vn, s.ve)),
-	}
-
-	tr.samples = append(tr.samples, s)
-	for len(tr.samples) > 2 && s.t-tr.samples[1].t >= e.window {
-		tr.samples = tr.samples[1:]
-	}
-
-	// Dead reckoning: integrate the reported velocity over the window
-	// (trapezoid rule) and compare with where the drone says it is now.
-	first := tr.samples[0]
-	var pn, pe float64
-	for i := 1; i < len(tr.samples); i++ {
-		a, b := tr.samples[i-1], tr.samples[i]
-		h := b.t - a.t
-		pn += (a.vn + b.vn) / 2 * h
-		pe += (a.ve + b.ve) / 2 * h
-	}
-	an, ae := offset(first, s)
-	k.DriftM = round(math.Hypot(an-pn, ae-pe))
-	k.WindowS = round(s.t - first.t)
-	ev.Kin = k
+	altRel   float64 // metres above home
 }
 
 func toSample(f map[string]any) (sample, bool) {
@@ -124,11 +130,12 @@ func toSample(f map[string]any) (sample, bool) {
 	lon, ok3 := num(f["lon"])
 	vx, ok4 := num(f["vx"])
 	vy, ok5 := num(f["vy"])
+	rel, _ := num(f["relative_alt"])
 	if !(ok1 && ok2 && ok3 && ok4 && ok5) {
 		return sample{}, false
 	}
-	// GLOBAL_POSITION_INT units: degE7 for lat/lon, cm/s for velocity.
-	return sample{t: tb / 1000, lat: lat / 1e7, lon: lon / 1e7, vn: vx / 100, ve: vy / 100}, true
+	// GLOBAL_POSITION_INT units: degE7, cm/s, mm.
+	return sample{t: tb / 1000, lat: lat / 1e7, lon: lon / 1e7, vn: vx / 100, ve: vy / 100, altRel: rel / 1000}, true
 }
 
 func num(v any) (float64, bool) {
@@ -160,3 +167,26 @@ func offset(a, b sample) (north, east float64) {
 func distance(a, b sample) float64 { return math.Hypot(offset(a, b)) }
 
 func round(v float64) float64 { return math.Round(v*100) / 100 }
+
+// prune drops times older than window before now (times are in order).
+func prune(ts []time.Time, now time.Time, window time.Duration) []time.Time {
+	i := 0
+	for i < len(ts) && now.Sub(ts[i]) > window {
+		i++
+	}
+	return ts[i:]
+}
+
+func (e *Enricher) sweep(now time.Time) {
+	w := e.mission.Rates.Window
+	for k, v := range e.hbSrcIP {
+		if len(v) == 0 || now.Sub(v[len(v)-1]) > w {
+			delete(e.hbSrcIP, k)
+		}
+	}
+	for k, v := range e.hbSysID {
+		if len(v) == 0 || now.Sub(v[len(v)-1]) > w {
+			delete(e.hbSysID, k)
+		}
+	}
+}

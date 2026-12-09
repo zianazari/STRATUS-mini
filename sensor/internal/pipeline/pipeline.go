@@ -98,6 +98,12 @@ func (s *Stats) count(m *map[string]uint64, k string) {
 	s.mu.Unlock()
 }
 
+// Reset clears enrichment history and alert suppression. Counters are kept.
+func (p *Pipeline) Reset() {
+	p.Enricher.Reset()
+	p.Engine.Reset()
+}
+
 const queue = 1024
 
 // Run processes packets until in is closed, then drains every stage and

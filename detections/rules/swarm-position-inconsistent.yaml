@@ -1,0 +1,28 @@
+id: swarm-position-inconsistent
+title: Drone position disagrees with its neighbours and the formation
+description: >
+  Each neighbour, combined with the planned formation, predicts where this
+  drone should be. If the reported position is more than 35 m from the median
+  of those predictions, with at least two fresh neighbours, the drone is either
+  not where it says (GNSS spoofing that also moves the reported velocity, so it
+  passes the kinematic check) or it has really left the formation (a flyaway or
+  a hijack). This is the swarm's advantage over a single drone: its members
+  witness each other. The median means one bad neighbour cannot frame an honest
+  drone. The 35 m threshold leaves room for evasive manoeuvres of about 20 m. A
+  planned formation change must reach the sensor's mission config first, or it
+  will fire. ATT&CK: the false position is an unauthorized reporting message
+  (T1692.002).
+severity: high
+mitre: [T1692.002]
+runbook: docs/runbooks.md#swarm-position-inconsistent
+suppress: 30s
+match:
+  all:
+    - field: msg
+      equals: GLOBAL_POSITION_INT
+    - field: src.role
+      equals: swarm
+    - field: swarm.neighbours
+      gte: 2
+    - field: swarm.deviation_m
+      gt: 35

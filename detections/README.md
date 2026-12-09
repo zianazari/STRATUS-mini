@@ -17,7 +17,8 @@ description: Why this matters, what it misses, and why this ATT&CK technique.
 severity: high                    # low | medium | high | critical
 mitre: [T1692.001]                # must be listed in attack-ics.tsv
 runbook: docs/runbooks.md#unauthorized-command
-suppress: 10s                     # optional: one alert per drone (sysid) per window
+suppress: 10s                     # optional: one alert per group per window
+group_by: [sysid, fields.target_system]  # optional: what "the same incident" means; default [sysid]
 enabled: true                     # optional, default true
 match:
   all:
@@ -29,7 +30,8 @@ match:
 ```
 
 Unknown keys are errors, so a typo such as `equal:` fails CI instead of silently never matching.
-The format is the one used in falcon, with numeric comparisons and `suppress` added.
+The format is the one used in falcon, with numeric comparisons, `suppress` and `group_by` added.
+`mitre: []` is allowed when no technique fits honestly (see `geofence-violation`).
 
 ### Conditions
 
@@ -62,12 +64,27 @@ Every event is one MAVLink frame.
 | `msg_id`, `msg` | frame header | message ID and name, e.g. `33` / `GLOBAL_POSITION_INT`; `UNKNOWN` if not in the common dialect |
 | `fields.*` | payload | message fields by their MAVLink names; enums as names, e.g. `fields.command: MAV_CMD_NAV_LAND` |
 | `src.role`, `src.name` | enrich | `swarm`, `gcs` or `unknown`, from [`config/mission.yaml`](../config/mission.yaml) |
+| `link.seq_delta`, `link.seq_status` | enrich | `(seq - last) mod 256` and `first`/`ok`/`gap`/`duplicate`/`backward`/`resync`, per sysid+compid |
+| `link.seq_anomalies` | enrich | duplicate or backward frames from that sender in `link.anomaly_window` |
+| `link.clock_regressed`, `link.clock_regressions` | enrich | on `GLOBAL_POSITION_INT`: `time_boot_ms` older than the newest seen from that sysid, and how often in the window |
+| `rate.heartbeat_per_s_sysid`, `rate.heartbeat_per_s_src_ip` | enrich | on `HEARTBEAT`: rate over `rates.window` |
 | `kin.*` | enrich | on `GLOBAL_POSITION_INT` from a drone with a recent previous position: `dt_s`, `step_m`, `implied_speed_mps`, `reported_speed_mps`, `drift_m`, `window_s` |
+| `geo.inside`, `geo.outside_m`, `geo.alt_rel_m`, `geo.above_ceiling_m` | enrich | swarm positions against `geofence` |
+| `swarm.neighbours`, `swarm.deviation_m`, `swarm.heading_deg` | enrich | swarm positions against neighbours and formation slots (set with at least 2 fresh neighbours while moving) |
 
 `kin.drift_m` is the distance between where the drone says it is and where its own reported
-velocity, integrated over the last `drift_window` seconds, says it should be. Positions older
-than the previous one are ignored, and a gap longer than `max_gap` (link loss) starts a new
-history instead of looking like a jump.
+velocity, integrated over the last `drift_window` seconds, says it should be. A gap longer than
+`max_gap` (link loss) starts a new history instead of looking like a jump.
+
+`swarm.deviation_m` is the median, over fresh neighbours, of the distance between the reported
+position and the position that neighbour plus the formation slots predict. The formation heading
+comes from the neighbours' median velocity. A median means one lying neighbour cannot frame an
+honest drone.
+
+A position whose drone clock is older than one already seen (`link.clock_regressed`) gets no
+`kin`, `geo` or `swarm` block: it is a replay or a reordered packet, not where the drone is now.
+Sequence-number and clock baselines only move forward; after `link.resync_after` of silence
+(a reboot) the next frame starts a new one.
 
 ## Fixture format
 

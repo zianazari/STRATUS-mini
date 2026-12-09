@@ -1,19 +1,31 @@
 // Package scenario defines the attacks and the benign near-misses the
-// simulator mixes into normal swarm traffic. Each scenario states what the
-// sensor must raise (Expect); a benign scenario expects nothing. In M2
-// `simulator attack` replays them all and fails on any miss or false alarm.
+// simulator mixes into normal swarm traffic. Each scenario states which
+// alerts the sensor must raise (Expect) and which it may raise as a side
+// effect (Allow). Anything else is a false positive. A benign scenario
+// expects nothing. `simulator attack` replays them all and fails on any
+// miss, false alarm or sensor crash.
 package scenario
 
 import (
 	"math"
 	"math/rand/v2"
 	"sort"
+	"time"
 
 	"github.com/bluenviron/gomavlib/v4/pkg/dialects/common"
 	"github.com/bluenviron/gomavlib/v4/pkg/message"
 
+	"stratus-mini/simulator/link"
 	"stratus-mini/simulator/swarm"
 )
+
+func mustEncode(sysID uint8, m message.Message) []byte {
+	b, err := link.Encode(sysID, 1, 0, m)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
 
 // Kind separates attacks from benign traffic.
 type Kind string
@@ -23,17 +35,23 @@ const (
 	Benign Kind = "benign"
 )
 
-// Expect is one alert the sensor must raise.
+// Expect is one alert (rule and sysid on the alert).
 type Expect struct {
 	RuleID string
 	SysID  int
 }
 
-// World is what an action can use to send traffic.
+// World is what an action can use to send traffic. Actions run in their own
+// goroutine, so they may take time (a flood, a slow replay).
 type World interface {
 	// Send sends msg from a system: a swarm drone, the ground station (255)
-	// or any other ID, which gets its own socket like a separate attacker radio.
+	// or any other ID, which gets its own socket like a separate radio.
 	Send(sysID, compID uint8, msg message.Message) error
+	// SendRaw sends bytes unchanged from a named extra socket ("attacker").
+	SendRaw(socket string, data []byte) error
+	// Captured returns the last n datagrams a system sent (what a
+	// passive eavesdropper on the link would have recorded).
+	Captured(sysID uint8, n int) [][]byte
 }
 
 // Action is a one-off event at a time relative to the scenario start.
@@ -49,27 +67,39 @@ type Scenario struct {
 	Name        string
 	Kind        Kind
 	Description string
+	Duration    time.Duration // how long the scenario runs after the warm-up
 	Expect      []Expect
+	Allow       []Expect
+	// MinMalformed: the sensor must count at least this many undecodable datagrams.
+	MinMalformed uint64
 
-	// Spoof shifts the position a drone *reports*; its velocity is left
-	// alone, as a crude GNSS spoof would.
-	Spoof func(sysID int, ts float64) (dn, de float64)
-	// Manoeuvre shifts where a drone *really* flies; velocity follows, so
-	// the reports stay physically consistent.
-	Manoeuvre func(sysID int, ts float64) (dn, de float64)
+	// Spoof shifts the position a drone *reports*. With SpoofVelocity the
+	// reported velocity follows the shifted track (a careful spoofer);
+	// without it the velocity stays true (a crude one).
+	Spoof         func(sysID int, ts float64) (dn, de float64)
+	SpoofVelocity bool
+	// Manoeuvre shifts where a drone *really* flies; velocity follows.
+	// It receives the drone's unmodified position so it can steer relative to it.
+	Manoeuvre func(sysID int, ts, n, e float64) (dn, de float64)
 	// Drop loses a drone's packet on the radio link.
 	Drop func(sysID int, ts float64, r *rand.Rand) bool
 
 	Actions []Action
 }
 
-// All returns every scenario, by name.
+// All returns every scenario, attacks first, then by name.
 func All() []*Scenario {
 	s := []*Scenario{
-		gpsJump(), gpsDrift(), commandInjection(),
-		evasiveManoeuvre(), gcsCommand(), packetLoss(),
+		gpsJump(), gpsDrift(), gpsDragOff(), commandInjection(), telemetryReplay(),
+		heartbeatFlood(), geofenceBreach(), malformedPackets(),
+		evasiveManoeuvre(), gcsCommand(), gcsReconnect(), packetLoss(),
 	}
-	sort.Slice(s, func(i, j int) bool { return s[i].Name < s[j].Name })
+	sort.SliceStable(s, func(i, j int) bool {
+		if s[i].Kind != s[j].Kind {
+			return s[i].Kind == Attack
+		}
+		return s[i].Name < s[j].Name
+	})
 	return s
 }
 
@@ -83,31 +113,49 @@ func ByName(name string) *Scenario {
 	return nil
 }
 
+func only(id int, f func(ts float64) (float64, float64)) func(int, float64) (float64, float64) {
+	return func(sysID int, ts float64) (float64, float64) {
+		if sysID != id || ts < 0 {
+			return 0, 0
+		}
+		return f(ts)
+	}
+}
+
 func gpsJump() *Scenario {
 	return &Scenario{
-		Name: "gps-jump", Kind: Attack,
-		Description: "charlie's GNSS is spoofed: its reported position jumps 250 m east and stays there, velocity unchanged",
-		Expect:      []Expect{{"gps-spoof-kinematic", 3}},
-		Spoof: func(id int, ts float64) (float64, float64) {
-			if id == 3 && ts >= 0 {
-				return 0, 250
-			}
-			return 0, 0
-		},
+		Name: "gps-jump", Kind: Attack, Duration: 4 * time.Second,
+		Description: "charlie's GNSS is spoofed: its reported position jumps 250 m east, velocity unchanged",
+		Expect:      []Expect{{"gps-spoof-kinematic", 3}, {"swarm-position-inconsistent", 3}},
+		Allow:       []Expect{{"geofence-violation", 3}}, // the fake position may be outside the fence
+		Spoof:       only(3, func(float64) (float64, float64) { return 0, 250 }),
 	}
 }
 
 func gpsDrift() *Scenario {
 	return &Scenario{
-		Name: "gps-drift", Kind: Attack,
-		Description: "charlie's reported position is dragged east at 3 m/s; each step looks plausible, its velocity does not agree",
-		Expect:      []Expect{{"gps-spoof-kinematic", 3}},
-		Spoof: func(id int, ts float64) (float64, float64) {
-			if id == 3 && ts >= 0 {
-				return 0, 3 * math.Min(ts, 15)
+		Name: "gps-drift", Kind: Attack, Duration: 14 * time.Second,
+		Description: "charlie's reported position is dragged east at 3 m/s; its velocity does not follow",
+		Expect:      []Expect{{"gps-spoof-kinematic", 3}, {"swarm-position-inconsistent", 3}},
+		Allow:       []Expect{{"geofence-violation", 3}},
+		Spoof:       only(3, func(ts float64) (float64, float64) { return 0, 3 * ts }),
+	}
+}
+
+func gpsDragOff() *Scenario {
+	return &Scenario{
+		Name: "gps-dragoff", Kind: Attack, Duration: 14 * time.Second,
+		Description: "delta is spoofed carefully: position dragged east up to 4 m/s and its velocity follows, " +
+			"so only its neighbours can tell",
+		Expect: []Expect{{"swarm-position-inconsistent", 4}},
+		Allow:  []Expect{{"gps-spoof-kinematic", 4}, {"geofence-violation", 4}},
+		Spoof: only(4, func(ts float64) (float64, float64) {
+			if ts < 4 {
+				return 0, 0.5 * ts * ts // accelerate at 1 m/s^2
 			}
-			return 0, 0
-		},
+			return 0, 8 + 4*(ts-4)
+		}),
+		SpoofVelocity: true,
 	}
 }
 
@@ -121,7 +169,7 @@ func commandInjection() *Scenario {
 		return func(w World) error { return w.Send(66, 190, m) }
 	}
 	return &Scenario{
-		Name: "command-injection", Kind: Attack,
+		Name: "command-injection", Kind: Attack, Duration: 5 * time.Second,
 		Description: "an unknown system (sysid 66) force-disarms bravo, retries twice, then orders delta to land",
 		Expect:      []Expect{{"unauthorized-command", 66}},
 		Actions: []Action{
@@ -133,12 +181,115 @@ func commandInjection() *Scenario {
 	}
 }
 
+func telemetryReplay() *Scenario {
+	return &Scenario{
+		Name: "telemetry-replay", Kind: Attack, Duration: 5 * time.Second,
+		Description: "an eavesdropper re-sends 24 of bravo's recorded frames from another port while bravo keeps flying",
+		Expect:      []Expect{{"telemetry-replay", 2}},
+		Actions: []Action{{At: 0, Label: "attacker replays bravo's last 24 frames over 2 s", Do: func(w World) error {
+			for _, b := range w.Captured(2, 24) {
+				if err := w.SendRaw("attacker", b); err != nil {
+					return err
+				}
+				time.Sleep(time.Second / 12)
+			}
+			return nil
+		}}},
+	}
+}
+
+func heartbeatFlood() *Scenario {
+	return &Scenario{
+		Name: "heartbeat-flood", Kind: Attack, Duration: 5 * time.Second,
+		Description: "sysid 77 sends 300 HEARTBEATs per second for 3 s",
+		Expect:      []Expect{{"heartbeat-flood", 77}},
+		Actions: []Action{{At: 0, Label: "sysid 77 floods HEARTBEAT at 300/s for 3 s", Do: func(w World) error {
+			hb := &common.MessageHeartbeat{Type: common.MAV_TYPE_GCS, Autopilot: common.MAV_AUTOPILOT_INVALID, MavlinkVersion: 3}
+			for range 30 { // 30 bursts of 30, 100 ms apart
+				for range 30 {
+					if err := w.Send(77, 190, hb); err != nil {
+						return err
+					}
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			return nil
+		}}},
+	}
+}
+
+func geofenceBreach() *Scenario {
+	return &Scenario{
+		Name: "geofence-breach", Kind: Attack, Duration: 13 * time.Second,
+		Description: "delta really leaves the formation and flies east at 12 m/s, through the geofence (flyaway or hijack)",
+		Expect:      []Expect{{"geofence-violation", 4}, {"swarm-position-inconsistent", 4}},
+		Manoeuvre: func(id int, ts, _, _ float64) (float64, float64) {
+			if id != 4 || ts < 0 {
+				return 0, 0
+			}
+			if ts < 4 {
+				return 0, 1.5 * ts * ts // accelerate at 3 m/s^2 to 12 m/s
+			}
+			return 0, 24 + 12*(ts-4)
+		},
+	}
+}
+
+func malformedPackets() *Scenario {
+	payloads := func() [][]byte {
+		r := rand.New(rand.NewPCG(7, 7))
+		hb := mustEncode(1, &common.MessageHeartbeat{Type: common.MAV_TYPE_QUADROTOR})
+		gpi := mustEncode(3, &common.MessageGlobalPositionInt{Lat: 604380000, Lon: 221500000})
+		badCRC := append([]byte(nil), hb...)
+		badCRC[len(badCRC)-1] ^= 0xff
+		big := make([]byte, 9000)
+		for i := range big {
+			big[i] = byte(r.IntN(256))
+		}
+		big[0] = 0x00 // not a MAVLink magic byte
+		p := [][]byte{
+			{},                     // empty datagram
+			[]byte("hello, drone"), // not MAVLink at all
+			gpi[:len(gpi)/2],       // truncated frame
+			badCRC,                 // corrupted checksum
+			{0xfd, 0xff, 0, 0, 7, 1, 1, 33, 0, 0, 1, 2, 3}, // claims 255 payload bytes, has 3
+			{0xfe, 0x09, 0x01}, // MAVLink 1 header, cut short
+			big,                // 9 kB of noise
+		}
+		for range 200 { // short random datagrams
+			b := make([]byte, 1+r.IntN(300))
+			for i := range b {
+				b[i] = byte(r.IntN(256))
+			}
+			if b[0] == 0xfd || b[0] == 0xfe {
+				b[0] = 0x00 // keep every one undecodable, so the count is exact
+			}
+			p = append(p, b)
+		}
+		return p
+	}()
+	return &Scenario{
+		Name: "malformed-packets", Kind: Attack, Duration: 3 * time.Second,
+		Description:  "207 undecodable datagrams (empty, truncated, bad CRC, lying length, 9 kB noise, random bytes); the sensor must count them and keep running",
+		MinMalformed: uint64(len(payloads)),
+		Actions: []Action{{At: 0, Label: "fuzzer sends 207 malformed datagrams", Do: func(w World) error {
+			for _, b := range payloads {
+				if err := w.SendRaw("fuzzer", b); err != nil {
+					return err
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+			return nil
+		}}},
+	}
+}
+
 func evasiveManoeuvre() *Scenario {
 	const amp, dur = 20.0, 4.0 // 20 m sideways and back in 4 s: ~17 m/s peak, ~2.5 g
 	return &Scenario{
-		Name: "evasive-manoeuvre", Kind: Benign,
+		Name: "evasive-manoeuvre", Kind: Benign, Duration: 6 * time.Second,
 		Description: "bravo dodges 20 m sideways and back in 4 s (fast but physically possible)",
-		Manoeuvre: func(id int, ts float64) (float64, float64) {
+		Manoeuvre: func(id int, ts, _, _ float64) (float64, float64) {
 			if id != 2 || ts < 0 || ts > dur {
 				return 0, 0
 			}
@@ -152,13 +303,13 @@ func gcsCommand() *Scenario {
 	speed := &common.MessageCommandLong{TargetSystem: 0, TargetComponent: 0, Command: common.MAV_CMD_DO_CHANGE_SPEED,
 		Param1: 1, Param2: 6, Param3: -1}
 	return &Scenario{
-		Name: "gcs-command", Kind: Benign,
+		Name: "gcs-command", Kind: Benign, Duration: 3 * time.Second,
 		Description: "the ground station (sysid 255) broadcasts DO_CHANGE_SPEED and every drone acknowledges",
 		Actions: []Action{
 			{At: 0, Label: "gcs -> all: COMMAND_LONG DO_CHANGE_SPEED 6 m/s", Do: func(w World) error {
 				return w.Send(255, 190, speed)
 			}},
-			{At: 0.2, Label: "drones -> gcs: COMMAND_ACK accepted", Do: func(w World) error {
+			{At: 0.25, Label: "drones -> gcs: COMMAND_ACK accepted", Do: func(w World) error {
 				for _, d := range swarm.Formation() {
 					ack := &common.MessageCommandAck{Command: common.MAV_CMD_DO_CHANGE_SPEED,
 						Result: common.MAV_RESULT_ACCEPTED, TargetSystem: 255, TargetComponent: 190}
@@ -172,10 +323,28 @@ func gcsCommand() *Scenario {
 	}
 }
 
+func gcsReconnect() *Scenario {
+	return &Scenario{
+		Name: "gcs-reconnect", Kind: Benign, Duration: 4 * time.Second,
+		Description: "the ground station reconnects and sends six HEARTBEATs in half a second",
+		Actions: []Action{{At: 0, Label: "gcs sends 6 HEARTBEATs in 0.5 s", Do: func(w World) error {
+			hb := &common.MessageHeartbeat{Type: common.MAV_TYPE_GCS, Autopilot: common.MAV_AUTOPILOT_INVALID,
+				SystemStatus: common.MAV_STATE_ACTIVE, MavlinkVersion: 3}
+			for range 6 {
+				if err := w.Send(255, 190, hb); err != nil {
+					return err
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			return nil
+		}}},
+	}
+}
+
 func packetLoss() *Scenario {
 	return &Scenario{
-		Name: "packet-loss", Kind: Benign,
-		Description: "alpha loses 1.5 s of packets and the whole link drops 5% at random for 10 s",
+		Name: "packet-loss", Kind: Benign, Duration: 10 * time.Second,
+		Description: "alpha loses 1.5 s of packets and the whole link drops 5% at random",
 		Drop: func(id int, ts float64, r *rand.Rand) bool {
 			if ts < 0 || ts > 10 {
 				return false

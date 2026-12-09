@@ -14,6 +14,9 @@ func mission() *config.Mission {
 		Swarm:          []config.System{{SysID: 1, Name: "alpha"}},
 		GroundStations: []config.System{{SysID: 255, Name: "gcs"}},
 		Kinematics:     config.Kinematics{DriftWindow: 5 * time.Second, MaxGap: 3 * time.Second},
+		Link:           config.Link{ResyncAfter: 3 * time.Second, AnomalyWindow: 10 * time.Second},
+		Rates:          config.Rates{Window: 2 * time.Second},
+		SwarmCheck:     config.SwarmCheck{MaxAge: time.Second},
 	}
 }
 

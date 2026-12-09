@@ -1,16 +1,37 @@
 # Mission description used by the sensor's enrich stage.
-# This is what the operator knows before take-off: who is in the swarm and who
-# is allowed to command it. Detection thresholds live in detections/rules/.
+# This is what the operator knows before take-off: who is in the swarm and in
+# which formation slot, who is allowed to command it, and where it may fly.
+# Detection thresholds live in detections/rules/.
 
 swarm:                       # MAVLink system IDs of the four simulated drones
-  - {sysid: 1, name: alpha}
-  - {sysid: 2, name: bravo}
-  - {sysid: 3, name: charlie}
-  - {sysid: 4, name: delta}
+  # slot: planned position in the formation, metres ahead of / right of the
+  # formation reference, in the direction of travel (a diamond here)
+  - {sysid: 1, name: alpha,   slot: {forward: 0,   right: 0}}
+  - {sysid: 2, name: bravo,   slot: {forward: -15, right: -15}}
+  - {sysid: 3, name: charlie, slot: {forward: -15, right: 15}}
+  - {sysid: 4, name: delta,   slot: {forward: -30, right: 0}}
 
 ground_stations:             # systems allowed to send commands (255 is the usual GCS ID)
   - {sysid: 255, name: gcs-main}
 
+geofence:                    # approved operating area: a 520 m square west of Turku
+  polygon:
+    - {lat: 60.43566, lon: 22.14526}
+    - {lat: 60.44034, lon: 22.14526}
+    - {lat: 60.44034, lon: 22.15474}
+    - {lat: 60.43566, lon: 22.15474}
+  max_alt_rel_m: 120         # ceiling above home (the EU open-category limit)
+
 kinematics:
   drift_window: 5s           # compare position change with integrated velocity over this window
   max_gap: 3s                # positions further apart than this (link loss) reset the history
+
+link:
+  resync_after: 3s           # silence longer than this (e.g. a reboot) starts a new sequence baseline
+  anomaly_window: 10s        # duplicate/backward frames are counted over this window
+
+rates:
+  window: 2s                 # message rates are averaged over this window
+
+swarm_check:
+  max_age: 1s                # neighbour positions older than this are not used

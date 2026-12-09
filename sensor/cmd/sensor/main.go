@@ -9,6 +9,14 @@
 //	-data     DATA_DIR  where the file sink writes          (.data)
 //	-rules    RULES_DIR detection rules                     (detections/rules)
 //	-mission  MISSION   mission config                      (config/mission.yaml)
+//	-allow-reset ALLOW_RESET=1  enable POST /reset (test harness only)
+//
+// HTTP API:
+//
+//	GET  /healthz          "ok" while the pipeline runs
+//	GET  /stats            counters (packets, frames, malformed, alerts per rule and drone)
+//	GET  /alerts?after=N   alerts with sequence number > N, newest last
+//	POST /reset            forget per-drone history and suppression (only with -allow-reset)
 package main
 
 import (
@@ -20,6 +28,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -48,16 +57,17 @@ func main() {
 	dataDir := flag.String("data", env("DATA_DIR", ".data"), "directory for the file sink")
 	rulesDir := flag.String("rules", env("RULES_DIR", "detections/rules"), "rules directory")
 	missionFile := flag.String("mission", env("MISSION", "config/mission.yaml"), "mission config")
+	allowReset := flag.Bool("allow-reset", env("ALLOW_RESET", "") == "1", "enable POST /reset (test harness only)")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(log, *listen, *httpAddr, *sinks, *dataDir, *rulesDir, *missionFile); err != nil {
+	if err := run(log, *listen, *httpAddr, *sinks, *dataDir, *rulesDir, *missionFile, *allowReset); err != nil {
 		log.Error("sensor stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missionFile string) error {
+func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missionFile string, allowReset bool) error {
 	mission, err := config.Load(missionFile)
 	if err != nil {
 		return err
@@ -66,10 +76,12 @@ func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missi
 	if err != nil {
 		return err
 	}
-	out, err := buildSinks(sinkNames, dataDir)
+	configured, err := buildSinks(sinkNames, dataDir)
 	if err != nil {
 		return err
 	}
+	recent := sink.NewMemory(1000) // always on: backs GET /alerts
+	out := sink.Multi{recent, configured}
 	defer out.Close()
 
 	l, err := ingest.Listen(listen)
@@ -87,7 +99,7 @@ func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missi
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := &http.Server{Addr: httpAddr, Handler: handler(l, p), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: httpAddr, Handler: handler(l, p, recent, allowReset, log), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("http", "err", err)
@@ -99,7 +111,7 @@ func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missi
 	go func() { p.Run(packets); close(done) }()
 
 	log.Info("sensor up", "udp", l.Addr().String(), "http", httpAddr, "rules", len(p.Engine.Rules()), "sink", sinkNames,
-		"swarm", len(mission.Swarm), "ground_stations", len(mission.GroundStations))
+		"swarm", len(mission.Swarm), "ground_stations", len(mission.GroundStations), "allow_reset", allowReset)
 	if err := l.Run(ctx, packets); err != nil {
 		return err
 	}
@@ -128,7 +140,7 @@ func buildSinks(names, dataDir string) (sink.Sink, error) {
 	return out, nil
 }
 
-func handler(l *ingest.Listener, p *pipeline.Pipeline) http.Handler {
+func handler(l *ingest.Listener, p *pipeline.Pipeline, recent *sink.Memory, allowReset bool, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")
@@ -140,6 +152,32 @@ func handler(l *ingest.Listener, p *pipeline.Pipeline) http.Handler {
 			Dropped uint64 `json:"dropped"`
 			pipeline.Snapshot
 		}{l.Stats.Packets.Load(), l.Stats.Dropped.Load(), p.Snapshot()})
+	})
+	mux.HandleFunc("GET /alerts", func(w http.ResponseWriter, r *http.Request) {
+		var after uint64
+		if v := r.URL.Query().Get("after"); v != "" {
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				http.Error(w, "after must be a number", http.StatusBadRequest)
+				return
+			}
+			after = n
+		}
+		alerts, last := recent.After(after)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(struct {
+			Last   uint64          `json:"last"`
+			Alerts []sink.Numbered `json:"alerts"`
+		}{last, alerts})
+	})
+	mux.HandleFunc("POST /reset", func(w http.ResponseWriter, _ *http.Request) {
+		if !allowReset {
+			http.Error(w, "reset is disabled; start the sensor with -allow-reset (test harness only)", http.StatusForbidden)
+			return
+		}
+		p.Reset()
+		log.Info("state reset by API")
+		fmt.Fprintln(w, "ok")
 	})
 	return mux
 }

@@ -1,0 +1,34 @@
+id: telemetry-replay
+title: Old telemetry frames replayed for a swarm drone
+description: >
+  Frames claiming to come from a swarm drone arrive with sequence numbers the
+  drone has already used (duplicates or steps backwards), or positions stamped
+  with a drone clock older than one already seen, at least three times within
+  ten seconds. That is what recorded traffic looks like when it is sent again
+  to hide the drone's real state or confuse the ground station. A single
+  reordered or duplicated packet does not fire. If the attacker also rewrites
+  the sequence numbers, the old drone clock in each replayed position still
+  gives it away. Known gaps: a link with two redundant radios delivers every
+  frame twice and would need de-duplication before this sensor; an attacker who
+  silences the real drone for longer than link.resync_after can take over the
+  stream (the swarm-consistency rule is the backstop). ATT&CK: replayed
+  telemetry is an unauthorized reporting message (T1692.002).
+severity: high
+mitre: [T1692.002]
+runbook: docs/runbooks.md#telemetry-replay
+suppress: 30s
+match:
+  all:
+    - field: src.role
+      equals: swarm
+    - any:
+        - all:
+            - field: link.seq_status
+              in: [duplicate, backward]
+            - field: link.seq_anomalies
+              gte: 3
+        - all:
+            - field: link.clock_regressed
+              equals: true
+            - field: link.clock_regressions
+              gte: 3

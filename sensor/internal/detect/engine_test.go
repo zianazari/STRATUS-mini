@@ -98,3 +98,26 @@ func TestSuppressionPerDrone(t *testing.T) {
 		t.Fatalf("suppressed = %d", e.Suppressed("test-rule"))
 	}
 }
+
+func TestGroupBy(t *testing.T) {
+	r, err := LoadFile(writeRule(t, header+"suppress: 10s\ngroup_by: [sysid, fields.target_system]\nmatch:\n  field: msg\n  equals: COMMAND_LONG\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine([]*Rule{r})
+	t0 := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	n := 0
+	for i, target := range []int{2, 2, 4, 2} {
+		a, _ := e.Evaluate(event.Event{SysID: 66, Msg: "COMMAND_LONG", TS: t0.Add(time.Duration(i) * time.Second),
+			Fields: map[string]any{"target_system": target}}, t0)
+		n += len(a)
+	}
+	if n != 2 { // target 2 once, target 4 once
+		t.Fatalf("alerts = %d, want 2", n)
+	}
+	e.Reset()
+	if a, _ := e.Evaluate(event.Event{SysID: 66, Msg: "COMMAND_LONG", TS: t0.Add(5 * time.Second),
+		Fields: map[string]any{"target_system": 2}}, t0); len(a) != 1 {
+		t.Fatal("reset should clear suppression")
+	}
+}

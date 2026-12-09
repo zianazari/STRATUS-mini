@@ -33,3 +33,57 @@ ground station.
    MAVLink 2 signing so unsigned commands are rejected.
 4. False-positive check: a second ground station or a companion computer that was not added to
    `config/mission.yaml`.
+
+## telemetry-replay
+
+**Meaning:** frames claiming to be from a swarm drone carry sequence numbers it already used,
+or positions with an old drone clock, at least three times in ten seconds.
+
+1. Compare `src_ip`/`src_port` of the anomalous frames with the drone's normal source. A second
+   source sending the same sysid is a strong sign of an injector on the link.
+2. Treat the drone's recent telemetry as unreliable until the anomalies stop; cross-check its
+   position with the swarm-consistency rule and visual or radar observation.
+3. Contain: block the second source; with MAVLink 2 signing, replayed frames fail the
+   signature timestamp check.
+4. False-positive check: a redundant second radio or a misconfigured router that duplicates
+   every frame (then every frame is a duplicate, not just a burst).
+
+## heartbeat-flood
+
+**Meaning:** far more than one HEARTBEAT per second from one sysid (over 10/s) or from one IP
+(over 50/s).
+
+1. Check `rate.*` on the alert and whether real drones' telemetry is being delayed or dropped
+   (`/stats` `dropped`, ground station link quality).
+2. Rate-limit or block the source IP at the radio bridge or router.
+3. Note whether the flood used one sysid or rotated many: rotation means a deliberate attempt
+   to avoid per-system limits.
+4. False-positive check: a misbehaving component stuck in a loop, or a much larger swarm behind
+   one router than the per-IP threshold assumes.
+
+## geofence-violation
+
+**Meaning:** a swarm drone is more than 3 m outside the geofence polygon or above the ceiling.
+
+1. Look at the alerts just before it: an `unauthorized-command` (hijack) or a GPS alert at the
+   same moment (a spoofed position that only looks outside).
+2. If the drone really is outside, command return-to-launch or land from the ground station and
+   notify airspace control as the operating procedure requires.
+3. False-positive check: the geofence in `config/mission.yaml` does not match the approved
+   area, or a drone is hugging the edge with worse-than-usual GPS.
+
+## swarm-position-inconsistent
+
+**Meaning:** a drone's reported position is more than 35 m from where its neighbours and the
+planned formation put it.
+
+1. If `gps-spoof-kinematic` fired too, the position jumped or drifted against the drone's own
+   velocity: a crude spoof or a failing receiver.
+2. If only this rule fired, the drone's own reports are self-consistent: either a careful spoof
+   that moves velocity along with position, or the drone really left the formation. Visual or
+   radar confirmation decides which.
+3. For a spoof, switch the drone to a GNSS-independent mode or position it relative to its
+   neighbours, and record the time and area for the threat-intelligence event.
+4. False-positive check: a planned formation change that was not loaded into the mission
+   config, or a neighbour whose own position is wrong (then the alert would move to that
+   neighbour once more drones are reporting).

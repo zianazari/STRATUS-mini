@@ -12,6 +12,7 @@ severity: high
 mitre: [T1692.001]
 runbook: docs/runbooks.md#unauthorized-command
 suppress: 10s
+group_by: [sysid, fields.target_system]   # one alert per attacker and victim
 match:
   all:
     - field: msg

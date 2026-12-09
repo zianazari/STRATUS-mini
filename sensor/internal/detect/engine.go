@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"stratus-mini/sensor/internal/event"
@@ -14,8 +15,9 @@ import (
 // Engine evaluates a fixed set of rules. It keeps suppression state, so one
 // Engine belongs to one goroutine.
 type Engine struct {
+	mu         sync.Mutex
 	rules      []*Rule
-	lastFired  map[string]time.Time // rule id + sysid -> event time of the last alert
+	lastFired  map[string]time.Time // rule id + group values -> event time of the last alert
 	suppressed map[string]int       // rule id -> matches swallowed by suppression
 }
 
@@ -34,7 +36,18 @@ func NewEngine(rules []*Rule) *Engine {
 func (e *Engine) Rules() []*Rule { return e.rules }
 
 // Suppressed returns how many matches of ruleID were suppressed so far.
-func (e *Engine) Suppressed(ruleID string) int { return e.suppressed[ruleID] }
+func (e *Engine) Suppressed(ruleID string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.suppressed[ruleID]
+}
+
+// Reset forgets suppression state (used by the attack harness between scenarios).
+func (e *Engine) Reset() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.lastFired = map[string]time.Time{}
+}
 
 // Evaluate returns one alert per rule that matches ev and is not suppressed.
 func (e *Engine) Evaluate(ev event.Event, now time.Time) ([]event.Alert, error) {
@@ -42,12 +55,14 @@ func (e *Engine) Evaluate(ev event.Event, now time.Time) ([]event.Alert, error) 
 	if err != nil {
 		return nil, err
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	var alerts []event.Alert
 	for _, r := range e.rules {
 		if !r.Match.eval(doc) {
 			continue
 		}
-		key := r.ID + "/" + strconv.Itoa(ev.SysID)
+		key := groupKey(r, doc)
 		if last, ok := e.lastFired[key]; ok && r.suppress > 0 && ev.TS.Sub(last) < r.suppress {
 			e.suppressed[r.ID]++
 			continue
@@ -56,6 +71,22 @@ func (e *Engine) Evaluate(ev event.Event, now time.Time) ([]event.Alert, error) 
 		alerts = append(alerts, newAlert(r, ev, now))
 	}
 	return alerts, nil
+}
+
+// groupKey identifies an incident: the rule plus the values of its group_by fields.
+func groupKey(r *Rule, doc map[string]any) string {
+	var b strings.Builder
+	b.WriteString(r.ID)
+	for _, path := range r.GroupBy {
+		b.WriteByte('|')
+		for i, v := range resolve(doc, path) {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(scalar(v))
+		}
+	}
+	return b.String()
 }
 
 // Matches reports whether a single rule matches ev, without suppression

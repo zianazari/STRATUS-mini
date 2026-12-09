@@ -1,14 +1,19 @@
 // Package sim runs the swarm in real time and sends its MAVLink traffic:
 // per drone GLOBAL_POSITION_INT at 4 Hz, HEARTBEAT and SYS_STATUS at 1 Hz,
 // plus the ground station's HEARTBEAT, with an optional scenario mixed in.
+//
+// The flight loop and scenario actions run concurrently (a flood or a slow
+// replay must not stall the swarm), so all sends go through one mutex.
 package sim
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"math/rand/v2"
+	"sync"
 	"time"
 
 	"github.com/bluenviron/gomavlib/v4/pkg/dialects/common"
@@ -25,6 +30,7 @@ const (
 	gcsSysID   = 255
 	gcsCompID  = 190 // MAV_COMP_ID_MISSIONPLANNER
 	background = 0.01
+	keep       = 64 // datagrams remembered per system, for replay
 )
 
 // Options configure one run.
@@ -39,21 +45,29 @@ type Options struct {
 
 // Sim holds the senders.
 type Sim struct {
-	o       Options
-	drones  []*swarm.Drone
-	senders map[uint8]*link.Sender
-	rand    *rand.Rand
+	o      Options
+	drones []*swarm.Drone
+
+	mu       sync.Mutex
+	senders  map[uint8]*link.Sender
+	extra    map[string]*link.Sender
+	captured map[uint8][][]byte
+	rand     *rand.Rand
 }
 
-// Run blocks until the duration has passed or ctx is cancelled.
+// Run blocks until the duration has passed (and every scenario action has
+// finished) or ctx is cancelled.
 func Run(ctx context.Context, o Options) error {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
-	s := &Sim{o: o, drones: swarm.Formation(), senders: map[uint8]*link.Sender{},
-		rand: rand.New(rand.NewPCG(o.Seed, o.Seed^0x5eed))}
+	s := &Sim{o: o, drones: swarm.Formation(), senders: map[uint8]*link.Sender{}, extra: map[string]*link.Sender{},
+		captured: map[uint8][][]byte{}, rand: rand.New(rand.NewPCG(o.Seed, o.Seed^0x5eed))}
 	defer func() {
 		for _, snd := range s.senders {
+			snd.Close()
+		}
+		for _, snd := range s.extra {
 			snd.Close()
 		}
 	}()
@@ -62,11 +76,53 @@ func Run(ctx context.Context, o Options) error {
 
 // Send implements scenario.World.
 func (s *Sim) Send(sysID, compID uint8, msg message.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.send(sysID, compID, msg)
+}
+
+func (s *Sim) send(sysID, compID uint8, msg message.Message) error {
 	snd, err := s.sender(sysID, compID)
 	if err != nil {
 		return err
 	}
-	return snd.Send(msg)
+	b, err := link.Encode(snd.SysID, snd.CompID, snd.Seq, msg)
+	if err != nil {
+		return err
+	}
+	snd.Seq++
+	c := append(s.captured[sysID], b)
+	if len(c) > keep {
+		c = c[len(c)-keep:]
+	}
+	s.captured[sysID] = c
+	return snd.Raw(b)
+}
+
+// SendRaw implements scenario.World.
+func (s *Sim) SendRaw(socket string, data []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	snd, ok := s.extra[socket]
+	if !ok {
+		var err error
+		if snd, err = link.Dial(s.o.Target, 0, 0); err != nil {
+			return err
+		}
+		s.extra[socket] = snd
+	}
+	return snd.Raw(data)
+}
+
+// Captured implements scenario.World.
+func (s *Sim) Captured(sysID uint8, n int) [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.captured[sysID]
+	if len(c) > n {
+		c = c[len(c)-n:]
+	}
+	return append([][]byte(nil), c...)
 }
 
 func (s *Sim) sender(sysID, compID uint8) (*link.Sender, error) {
@@ -85,45 +141,49 @@ func (s *Sim) sender(sysID, compID uint8) (*link.Sender, error) {
 func (s *Sim) loop(ctx context.Context) error {
 	sc := s.o.Scenario
 	start := s.o.Start.Seconds()
-	done := make([]bool, 0)
+	var done []bool
 	if sc != nil {
 		done = make([]bool, len(sc.Actions))
-		fmt.Fprintf(s.o.Log, "scenario %s (%s): %s\n", sc.Name, sc.Kind, sc.Description)
+		fmt.Fprintf(s.o.Log, "  %s (%s): %s\n", sc.Name, sc.Kind, sc.Description)
 	}
+	var actions sync.WaitGroup
+	var errMu sync.Mutex
+	var actionErr error
+	defer actions.Wait()
+
 	tk := time.NewTicker(tick)
 	defer tk.Stop()
 	announced := false
 	for i := 0; ; i++ {
 		t := float64(i) / posHz
 		if s.o.Duration > 0 && t >= s.o.Duration.Seconds() {
-			fmt.Fprintf(s.o.Log, "t=%5.1fs done\n", t)
-			return nil
+			actions.Wait()
+			return actionErr
 		}
 		ts := t - start
 		if sc != nil && !announced && ts >= 0 {
 			announced = true
-			fmt.Fprintf(s.o.Log, "t=%5.1fs scenario starts\n", t)
+			fmt.Fprintf(s.o.Log, "  t=%5.2fs scenario starts\n", t)
 		}
 
-		for _, d := range s.drones {
-			if err := s.sendDrone(d, i, t, ts); err != nil {
-				return err
-			}
-		}
-		if i%posHz == 0 {
-			if err := s.Send(gcsSysID, gcsCompID, &common.MessageHeartbeat{Type: common.MAV_TYPE_GCS,
-				Autopilot: common.MAV_AUTOPILOT_INVALID, SystemStatus: common.MAV_STATE_ACTIVE, MavlinkVersion: 3}); err != nil {
-				return err
-			}
+		s.mu.Lock()
+		err := s.tick(i, t, ts)
+		s.mu.Unlock()
+		if err != nil {
+			return err
 		}
 		if sc != nil {
 			for k, a := range sc.Actions {
 				if !done[k] && ts >= a.At {
 					done[k] = true
-					fmt.Fprintf(s.o.Log, "t=%5.1fs %s\n", t, a.Label)
-					if err := a.Do(s); err != nil {
-						return err
-					}
+					fmt.Fprintf(s.o.Log, "  t=%5.2fs %s\n", t, a.Label)
+					actions.Go(func() {
+						if err := a.Do(s); err != nil {
+							errMu.Lock()
+							actionErr = errors.Join(actionErr, fmt.Errorf("%s: %w", a.Label, err))
+							errMu.Unlock()
+						}
+					})
 				}
 			}
 		}
@@ -134,6 +194,20 @@ func (s *Sim) loop(ctx context.Context) error {
 		case <-tk.C:
 		}
 	}
+}
+
+// tick sends one round of telemetry. Called with s.mu held.
+func (s *Sim) tick(i int, t, ts float64) error {
+	for _, d := range s.drones {
+		if err := s.sendDrone(d, i, t, ts); err != nil {
+			return err
+		}
+	}
+	if i%posHz == 0 {
+		return s.send(gcsSysID, gcsCompID, &common.MessageHeartbeat{Type: common.MAV_TYPE_GCS,
+			Autopilot: common.MAV_AUTOPILOT_INVALID, SystemStatus: common.MAV_STATE_ACTIVE, MavlinkVersion: 3})
+	}
+	return nil
 }
 
 func (s *Sim) sendDrone(d *swarm.Drone, i int, t, ts float64) error {
@@ -154,25 +228,33 @@ func (s *Sim) sendDrone(d *swarm.Drone, i int, t, ts float64) error {
 			snd.Seq++ // the sender still used the number; the packet just never arrived
 			return nil
 		}
-		return snd.Send(m)
+		return s.send(id, 1, m)
 	}
 
-	pos := func(tt float64) (float64, float64) {
+	start := s.o.Start.Seconds()
+	truePos := func(tt float64) (float64, float64) {
 		n, e := d.TruePosition(tt)
 		if sc != nil && sc.Manoeuvre != nil {
-			dn, de := sc.Manoeuvre(d.SysID, tt-s.o.Start.Seconds())
+			dn, de := sc.Manoeuvre(d.SysID, tt-start, n, e)
 			n, e = n+dn, e+de
 		}
 		return n, e
 	}
-	n, e := pos(t)
-	vn, ve := swarm.Velocity(pos, t)
+	reported := truePos
+	if sc != nil && sc.Spoof != nil {
+		reported = func(tt float64) (float64, float64) {
+			n, e := truePos(tt)
+			dn, de := sc.Spoof(d.SysID, tt-start)
+			return n + dn, e + de
+		}
+	}
+	n, e := reported(t)
+	vn, ve := swarm.Velocity(truePos, t)
+	if sc != nil && sc.SpoofVelocity {
+		vn, ve = swarm.Velocity(reported, t)
+	}
 	nn, ne := d.StepNoise(s.rand, 1.0/posHz)
 	n, e = n+nn, e+ne
-	if sc != nil && sc.Spoof != nil {
-		dn, de := sc.Spoof(d.SysID, ts)
-		n, e = n+dn, e+de
-	}
 	lat, lon := swarm.LatLon(n, e)
 	hdg := math.Mod(math.Atan2(ve, vn)*180/math.Pi+360, 360)
 	if err := send(&common.MessageGlobalPositionInt{
@@ -199,6 +281,6 @@ func (s *Sim) sendDrone(d *swarm.Drone, i int, t, ts float64) error {
 	remaining := math.Max(5, 100-t/30)
 	return send(&common.MessageSysStatus{
 		VoltageBattery: uint16(13600 + remaining*32), CurrentBattery: 1850, BatteryRemaining: int8(remaining),
-		Load: 350, DropRateComm: 0,
+		Load: 350,
 	})
 }

@@ -1,0 +1,26 @@
+id: geofence-violation
+title: Swarm drone outside the approved operating area
+description: >
+  A swarm drone reports a position more than 3 m outside the geofence polygon,
+  or more than 3 m above the altitude ceiling, in config/mission.yaml. The 3 m
+  margin absorbs normal GPS error at the edge. A breach is a safety event in
+  its own right; whether it is an attack depends on context. Check for an
+  unauthorized-command alert just before it (hijack) or a GPS alert at the
+  same time (a spoofed position that only looks outside). No ATT&CK technique:
+  a geofence breach is an effect, not a technique, and forcing a mapping such
+  as T0831 Manipulation of Control would be misleading.
+severity: high
+mitre: []
+runbook: docs/runbooks.md#geofence-violation
+suppress: 60s
+match:
+  all:
+    - field: msg
+      equals: GLOBAL_POSITION_INT
+    - field: src.role
+      equals: swarm
+    - any:
+        - field: geo.outside_m
+          gt: 3
+        - field: geo.above_ceiling_m
+          gt: 3

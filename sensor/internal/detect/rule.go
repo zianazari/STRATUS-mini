@@ -36,10 +36,13 @@ type Rule struct {
 	Mitre       []string `yaml:"mitre"`
 	Runbook     string   `yaml:"runbook"`
 	Enabled     *bool    `yaml:"enabled"`
-	// Suppress repeats of this rule for the same drone (sysid) for this long,
+	// Suppress repeats of this rule for the same group for this long,
 	// measured in event time. Empty means every match alerts.
 	Suppress string `yaml:"suppress"`
-	Match    *Node  `yaml:"match"`
+	// GroupBy lists the fields that identify "the same" incident for
+	// suppression. Default: [sysid].
+	GroupBy []string `yaml:"group_by"`
+	Match   *Node    `yaml:"match"`
 
 	File     string        `yaml:"-"`
 	suppress time.Duration `yaml:"-"`
@@ -155,6 +158,14 @@ func (r *Rule) validate() error {
 			errs = append(errs, fmt.Errorf("suppress %q must be a duration such as 30s", r.Suppress))
 		}
 		r.suppress = d
+	}
+	if r.GroupBy == nil {
+		r.GroupBy = []string{"sysid"}
+	}
+	for _, g := range r.GroupBy {
+		if strings.TrimSpace(g) == "" {
+			errs = append(errs, errors.New("group_by entries must be field paths"))
+		}
 	}
 	if r.Match == nil {
 		errs = append(errs, errors.New("match is required"))

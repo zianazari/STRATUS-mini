@@ -23,10 +23,15 @@ detect-test: ## Check every rule fires on its should_fire fixtures and stays qui
 fuzz: ## Fuzz the MAVLink decoder for 60 s (it must never panic)
 	cd sensor && go test -run='^$$' -fuzz=FuzzDecode -fuzztime=60s ./internal/mav
 
+## ---- Attack replay (no Docker needed) ----
+.PHONY: attack
+attack: ## Replay every attack + benign near-miss; FAIL on a miss, a false positive or a sensor crash
+	@scripts/attack.sh $(if $(ONLY),-only $(ONLY))
+
 ## ---- Local demo (no Docker) ----
 .PHONY: sensor sim scenario scenarios alerts
 sensor: ## Run the sensor here: UDP :14550, http://127.0.0.1:8080/stats, alerts in .data/
-	go run ./sensor/cmd/sensor
+	ALLOW_RESET=1 go run ./sensor/cmd/sensor
 
 sim: ## Fly the swarm with benign traffic only (Ctrl-C to stop)
 	go run ./simulator run -target $(SENSOR_UDP)
@@ -44,5 +49,5 @@ alerts: ## Pretty-print the alerts the sensor has written
 		|| cat .data/alerts.jsonl
 
 .PHONY: clean
-clean: ## Delete local alert files
-	rm -rf .data
+clean: ## Delete local alert files and built binaries
+	rm -rf .data bin

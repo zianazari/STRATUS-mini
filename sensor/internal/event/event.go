@@ -32,8 +32,49 @@ type Event struct {
 	Msg     string         `json:"msg"`
 	Fields  map[string]any `json:"fields,omitempty"`
 
-	Src *Source     `json:"src,omitempty"`
-	Kin *Kinematics `json:"kin,omitempty"`
+	Src   *Source     `json:"src,omitempty"`
+	Link  *Link       `json:"link,omitempty"`
+	Rate  *Rate       `json:"rate,omitempty"`
+	Kin   *Kinematics `json:"kin,omitempty"`
+	Geo   *Geo        `json:"geo,omitempty"`
+	Swarm *Swarm      `json:"swarm,omitempty"`
+}
+
+// Link describes the frame's place in its sender's stream. MAVLink senders
+// number their frames 0-255 and wrap; a replayed frame carries an old number,
+// and a replayed position carries an old drone clock.
+type Link struct {
+	SeqDelta  int    `json:"seq_delta"`  // (seq - last seq) mod 256: 1 normal, 2+ lost frames
+	SeqStatus string `json:"seq_status"` // first | ok | gap | duplicate | backward | resync
+	// Duplicate or backward frames from this system/component in the anomaly window.
+	SeqAnomalies int `json:"seq_anomalies"`
+	// GLOBAL_POSITION_INT only: time_boot_ms is older than the newest seen
+	// from this system, and how often that happened in the anomaly window.
+	ClockRegressed   bool `json:"clock_regressed"`
+	ClockRegressions int  `json:"clock_regressions"`
+}
+
+// Rate is HEARTBEAT frequency, set on HEARTBEAT events. A healthy system
+// sends 1 Hz.
+type Rate struct {
+	HeartbeatSysID float64 `json:"heartbeat_per_s_sysid"`  // from this sysid
+	HeartbeatSrcIP float64 `json:"heartbeat_per_s_src_ip"` // from this IP, any sysid
+}
+
+// Geo is the position against the geofence (swarm positions only).
+type Geo struct {
+	Inside        bool    `json:"inside"`
+	OutsideM      float64 `json:"outside_m"` // distance outside the polygon, 0 inside
+	AltRelM       float64 `json:"alt_rel_m"`
+	AboveCeilingM float64 `json:"above_ceiling_m"` // 0 if below the ceiling or no ceiling
+}
+
+// Swarm compares a drone's reported position with where its neighbours and
+// the planned formation put it.
+type Swarm struct {
+	Neighbours int     `json:"neighbours"`  // fresh neighbour positions used
+	DeviationM float64 `json:"deviation_m"` // median distance from the neighbour-predicted positions
+	HeadingDeg float64 `json:"heading_deg"` // formation direction of travel estimated from neighbours
 }
 
 // Source says who the sender claims to be, according to the mission config.
