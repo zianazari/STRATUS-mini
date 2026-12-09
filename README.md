@@ -220,3 +220,8 @@ This is a prototype built to show an approach. Before relying on any of it, read
 - **ATT&CK:** technique IDs and names from [MITRE ATT&CK for ICS](https://attack.mitre.org/)
   v20.1. ATT&CK is a registered trademark of The MITRE Corporation.
 - **Galaxy names:** MISP's `mitre-attack-pattern` galaxy (MISP/misp-galaxy).
+
+## License
+
+MIT, see [LICENSE](LICENSE). The MISP images, gomavlib and ATT&CK data keep their own licenses
+and terms.
