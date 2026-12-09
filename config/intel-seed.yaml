@@ -1,0 +1,21 @@
+# Known-bad senders, for use without MISP.
+#
+# The sensor normally learns these from MISP: an analyst curates a blocklist
+# event there, and the sensor pulls its to_ids attributes (see docs/misp.md).
+# This file is the same list kept offline. It has two jobs:
+#   - make test and make attack without Docker load it, so the known-bad rule
+#     is tested without a MISP instance;
+#   - mispctl setup publishes it into MISP as the first blocklist event.
+# The Docker stack does NOT load it: there the indicators must come from MISP,
+# which is what make attack against make up proves.
+#
+# Each entry has exactly one of sysid (MAVLink system ID, 1-255) or ip.
+indicators:
+  - sysid: 99
+    comment: >-
+      Airframe 99 was lost over the range and never recovered. Its radio and
+      keys may be in someone else's hands; its sysid must not reappear.
+  - ip: 203.0.113.66
+    comment: >-
+      Documentation address (RFC 5737) standing in for a ground station seen in
+      an earlier intrusion.

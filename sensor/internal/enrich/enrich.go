@@ -9,6 +9,7 @@
 //	kin.*    position vs own velocity, for GNSS spoofing         GLOBAL_POSITION_INT
 //	geo.*    position vs geofence                                GLOBAL_POSITION_INT, swarm
 //	swarm.*  position vs neighbours and formation                GLOBAL_POSITION_INT, swarm
+//	intel.*  sender is a known-bad IP or sysid (MISP, seed file) every frame, only when listed
 //
 // A position whose drone clock is older than one already seen (a replay or a
 // reordered packet) gets link.* but no kin/geo/swarm: it is not where the
@@ -27,8 +28,17 @@ import (
 	"stratus-mini/sensor/internal/event"
 )
 
+// IntelSource answers whether a sender is known-bad. *intel.Store
+// implements it; nil means no threat intelligence is loaded.
+type IntelSource interface {
+	Lookup(ip string, sysid int) *event.Intel
+}
+
 // Enricher holds the state.
 type Enricher struct {
+	// Intel is optional and may be set after New, before the first Enrich.
+	Intel IntelSource
+
 	mu      sync.Mutex
 	mission *config.Mission
 	roles   map[int]event.Source
@@ -93,6 +103,9 @@ func (e *Enricher) Enrich(ev *event.Event) {
 		src = event.Source{Role: "unknown"}
 	}
 	ev.Src = &src
+	if e.Intel != nil {
+		ev.Intel = e.Intel.Lookup(ev.SrcIP, ev.SysID)
+	}
 
 	e.link(ev)
 	if ev.Msg == "HEARTBEAT" {

@@ -87,3 +87,21 @@ planned formation put it.
 4. False-positive check: a planned formation change that was not loaded into the mission
    config, or a neighbour whose own position is wrong (then the alert would move to that
    neighbour once more drones are reporting).
+
+## known-bad-sender
+
+**Meaning:** a frame came from a source IP or MAVLink sysid on the known-bad list. In the
+Docker stack the list is the MISP blocklist (`intel.source: misp`); `intel.ref` names the MISP
+event and attribute, and `intel.comment` says why it was listed.
+
+1. Open the attribute in MISP (`intel.ref`) and read who listed it and why. Old or weakly
+   sourced entries are a common false positive.
+2. Check what else the sender did: an `unauthorized-command` alert from the same sysid is the
+   dangerous case; HEARTBEATs only mean it is present and listening.
+3. Tell the operator. A listed sysid on the link usually means a captured airframe or a
+   cloned radio, so consider rotating link keys and enabling MAVLink 2 signing.
+4. Add a sighting to the blocklist attribute in MISP, so other analysts see it is active
+   again. (The sensor adds sightings only to its own observation events, not to the
+   curated blocklist.)
+5. False-positive check: a sysid reused by a new airframe after the old one was listed, or a
+   documentation-range IP that leaked into a real config.

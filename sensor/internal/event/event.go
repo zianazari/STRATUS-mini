@@ -38,6 +38,19 @@ type Event struct {
 	Kin   *Kinematics `json:"kin,omitempty"`
 	Geo   *Geo        `json:"geo,omitempty"`
 	Swarm *Swarm      `json:"swarm,omitempty"`
+	Intel *Intel      `json:"intel,omitempty"`
+}
+
+// Intel is set when the sender matches a known-bad indicator: from MISP
+// (analyst-curated, to_ids) or from the offline seed file. It is nil for
+// senders that are not listed.
+type Intel struct {
+	Listed      bool   `json:"listed"`
+	IPListed    bool   `json:"ip_listed"`
+	SysIDListed bool   `json:"sysid_listed"`
+	Source      string `json:"source"`            // misp | file
+	Ref         string `json:"ref,omitempty"`     // MISP event/attribute, or file name
+	Comment     string `json:"comment,omitempty"` // why it is listed
 }
 
 // Link describes the frame's place in its sender's stream. MAVLink senders

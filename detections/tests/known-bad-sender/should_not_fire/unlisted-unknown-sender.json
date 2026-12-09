@@ -1,0 +1,9 @@
+{
+  "description": "sysid 98 from 10.10.0.98: unknown to the mission but not on the list. Neighbouring values of the listed sysid 99 and IP 203.0.113.66 must not match.",
+  "frames": [
+    {"t": 0.0, "src": "10.10.0.12:14551", "sysid": 2, "compid": 1, "seq": 17, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.2, "src": "10.10.0.2:14550", "sysid": 255, "compid": 190, "seq": 3, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_GCS", "autopilot": "MAV_AUTOPILOT_INVALID", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 1.0, "src": "10.10.0.98:14551", "sysid": 98, "compid": 1, "seq": 0, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 1.5, "src": "203.0.113.67:40000", "sysid": 201, "compid": 190, "seq": 0, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_GCS", "autopilot": "MAV_AUTOPILOT_INVALID", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}}
+  ]
+}

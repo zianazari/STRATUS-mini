@@ -15,6 +15,7 @@ func repoOptions() Options {
 		TestsDir:    filepath.Join(repo, "detections/tests"),
 		MissionFile: filepath.Join(repo, "config/mission.yaml"),
 		AttackFile:  filepath.Join(repo, "detections/attack-ics.tsv"),
+		IntelFile:   filepath.Join(repo, "config/intel-seed.yaml"),
 	}
 }
 

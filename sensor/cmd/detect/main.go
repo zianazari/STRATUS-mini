@@ -14,6 +14,8 @@ import (
 
 	"stratus-mini/sensor/internal/config"
 	"stratus-mini/sensor/internal/detect"
+	"stratus-mini/sensor/internal/enrich"
+	"stratus-mini/sensor/internal/intel"
 	"stratus-mini/sensor/internal/notify"
 	"stratus-mini/sensor/internal/ruletest"
 )
@@ -38,7 +40,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: detect test [-rules DIR] [-tests DIR] [-mission FILE] [-attack FILE]\n       detect run [-rules DIR] [-mission FILE] [-v] FIXTURE.json")
+	fmt.Fprintln(os.Stderr, "usage: detect test [-rules DIR] [-tests DIR] [-mission FILE] [-attack FILE] [-intel FILE]\n       detect run [-rules DIR] [-mission FILE] [-intel FILE] [-v] FIXTURE.json")
 	os.Exit(2)
 }
 
@@ -49,6 +51,7 @@ func cmdTest(args []string) error {
 	fs.StringVar(&o.TestsDir, "tests", "../detections/tests", "fixtures directory")
 	fs.StringVar(&o.MissionFile, "mission", "../config/mission.yaml", "mission config")
 	fs.StringVar(&o.AttackFile, "attack", "../detections/attack-ics.tsv", "active ATT&CK for ICS technique list")
+	fs.StringVar(&o.IntelFile, "intel", "../config/intel-seed.yaml", "known-bad indicators (stands in for MISP); empty for none")
 	_ = fs.Parse(args)
 
 	rep, err := ruletest.Run(o)
@@ -92,6 +95,7 @@ func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	rulesDir := fs.String("rules", "../detections/rules", "rules directory")
 	missionFile := fs.String("mission", "../config/mission.yaml", "mission config")
+	intelFile := fs.String("intel", "../config/intel-seed.yaml", "known-bad indicators; empty for none")
 	verbose := fs.Bool("v", false, "print every enriched event as JSON")
 	_ = fs.Parse(args)
 	if fs.NArg() != 1 {
@@ -109,7 +113,17 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	events, err := fx.Events(mission)
+	var in enrich.IntelSource
+	if *intelFile != "" {
+		inds, err := intel.LoadFile(*intelFile)
+		if err != nil {
+			return err
+		}
+		st := intel.NewStore()
+		st.Replace("file", inds)
+		in = st
+	}
+	events, err := fx.Events(mission, in)
 	if err != nil {
 		return err
 	}
@@ -120,6 +134,9 @@ func cmdRun(args []string) error {
 		line := fmt.Sprintf("#%-3d t=%-6.2f sysid=%-3d seq=%-3d %-20s role=%s", i, ev.TS.Sub(ruletest.Epoch).Seconds(), ev.SysID, ev.Seq, ev.Msg, ev.Src.Role)
 		if k := ev.Kin; k != nil {
 			line += fmt.Sprintf("  implied=%.1fm/s drift=%.1fm/%.1fs", k.ImpliedSpeed, k.DriftM, k.WindowS)
+		}
+		if ev.Intel != nil {
+			line += fmt.Sprintf("  intel: listed (ip=%v sysid=%v)", ev.Intel.IPListed, ev.Intel.SysIDListed)
 		}
 		fmt.Println(line)
 		if *verbose {

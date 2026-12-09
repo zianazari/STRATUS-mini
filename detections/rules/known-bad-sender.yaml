@@ -1,0 +1,19 @@
+id: known-bad-sender
+title: Frame from a known-bad sender (threat intelligence match)
+description: >
+  The frame's source IP or MAVLink system ID is on the known-bad list. In the
+  Docker stack that list is pulled from MISP: to_ids attributes in events
+  tagged stratus-mini:blocklist, curated by an analyst. Without MISP it is
+  config/intel-seed.yaml. Any frame matches, not only commands: a listed
+  sender that merely sends HEARTBEATs is already doing reconnaissance or
+  waiting for its moment. The sensor's own MISP observations (to_ids=false)
+  are never pulled back, so an alert cannot list its own sender. No ATT&CK
+  technique: this rule is an indicator match, not a behaviour.
+severity: high
+mitre: []
+runbook: docs/runbooks.md#known-bad-sender
+suppress: 60s
+group_by: [sysid, src_ip]
+match:
+  field: intel.listed
+  equals: true

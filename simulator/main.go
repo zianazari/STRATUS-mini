@@ -130,6 +130,11 @@ func cmdAttack(ctx context.Context, args []string) error {
 	if err := c.Health(); err != nil {
 		return fmt.Errorf("sensor API %s is not answering (%v); start it with make sensor or use make attack", *api, err)
 	}
+	if st, err := c.Stats(); err == nil && st.IntelIndicators() == 0 {
+		fmt.Println("warning: the sensor has no threat intelligence loaded, so known-bad-sender will be missed.")
+		fmt.Println("         Docker stack: run make misp-setup and wait for the pull; local: INTEL_FILE=config/intel-seed.yaml")
+		fmt.Println()
+	}
 	var total time.Duration
 	for _, s := range scenarios {
 		total += warmup + s.Duration + 2*time.Second
@@ -198,7 +203,7 @@ func cmdAttack(ctx context.Context, args []string) error {
 			fmt.Printf("        FALSE POSITIVE: %s\n", verify.Format(r.Unexpected))
 		}
 		if r.Scenario.MinMalformed > 0 {
-			fmt.Printf("        malformed datagrams counted: %d (sent %d)\n", r.Malformed, r.Scenario.MinMalformed)
+			fmt.Printf("        malformed datagrams counted: %d (required: at least %d)\n", r.Malformed, r.Scenario.MinMalformed)
 		}
 		for _, p := range r.Problems {
 			fmt.Printf("        %s\n", p)

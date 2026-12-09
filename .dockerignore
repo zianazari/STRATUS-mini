@@ -1,0 +1,6 @@
+.git
+.data
+.env
+bin
+simulator
+*.test

@@ -1,0 +1,163 @@
+# STRATUS-mini stack: the sensor plus MISP.
+#
+# The MISP services are taken from the official misp-docker project
+# (https://github.com/MISP/misp-docker, docker-compose.yml), trimmed to what
+# STRATUS-mini needs and pinned to a release instead of "latest":
+#   kept:    db, redis, misp-core-init, misp-core, misp-nginx
+#   dropped: mail (no e-mail), misp-modules (no enrichment), misp-guard
+#   changed: named volumes instead of bind mounts; no TLS certificate, so
+#            nginx serves plain HTTP, published on localhost only;
+#            smaller InnoDB buffer for a laptop.
+# Prometheus and Grafana join in milestone 4.
+#
+# Secrets come from .env (make env). Start with make up; MISP needs several
+# minutes on first start.
+
+x-misp-core-volumes: &misp-core-volumes
+  - misp_configs:/var/www/MISP/app/Config/
+  - misp_logs:/var/www/MISP/app/tmp/logs/
+  - misp_files:/var/www/MISP/app/files/
+  - misp_gnupg:/var/www/MISP/.gnupg/
+
+services:
+  sensor:
+    build:
+      context: .
+      dockerfile: deploy/sensor.Dockerfile
+    image: stratus-mini/sensor:dev
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:14550:14550/udp"
+      - "127.0.0.1:8080:8080"
+    environment:
+      SINK: file,misp
+      DATA_DIR: /data
+      MISP_URL: http://misp-nginx:8080
+      MISP_KEY: ${ADMIN_KEY:?run make env first}
+      MISP_TLP: tlp:amber
+      INTEL_REFRESH: 30s
+      # Demo stack: lets make attack reset the sensor between scenarios.
+      ALLOW_RESET: "1"
+    volumes:
+      - sensor_data:/data
+
+  redis:
+    image: ghcr.io/valkey-io/valkey:7.2
+    restart: unless-stopped
+    command: ["sh", "-c", "exec valkey-server --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run make env first}
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 5s
+    volumes:
+      - cache_data:/data
+
+  db:
+    image: ghcr.io/mariadb/mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MYSQL_USER: misp
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run make env first}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run make env first}
+      MYSQL_DATABASE: misp
+    command: >-
+      --innodb-buffer-pool-size=512M --innodb-change-buffering=none
+      --innodb-io-capacity=1000 --innodb-io-capacity-max=2000
+      --innodb-log-file-size=600M --innodb-read-io-threads=16
+      --innodb-stats-persistent=ON --innodb-write-io-threads=4
+    cap_add:
+      - SYS_NICE
+    healthcheck:
+      test: mysqladmin --user=$$MYSQL_USER --password=$$MYSQL_PASSWORD status
+      interval: 5s
+      timeout: 2s
+      retries: 5
+      start_period: 30s
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  # Fixes ownership of the volumes, as upstream does, then exits.
+  misp-core-init:
+    image: ghcr.io/misp/misp-docker/misp-core:v2.5.54
+    entrypoint: ["/init.sh"]
+    user: "0:0"
+    restart: "no"
+    volumes: *misp-core-volumes
+
+  misp-core:
+    image: ghcr.io/misp/misp-docker/misp-core:v2.5.54
+    restart: unless-stopped
+    depends_on:
+      redis: { condition: service_healthy }
+      db: { condition: service_healthy }
+      misp-core-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: bash -c 'echo > /dev/tcp/127.0.0.1/9002' || exit 1
+      interval: 5s
+      timeout: 2s
+      retries: 3
+      start_period: 600s
+    expose:
+      - 9002
+    cap_add:
+      - AUDIT_WRITE
+    volumes: *misp-core-volumes
+    environment:
+      BASE_URL: ${BASE_URL:-http://localhost:8088}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_ORG: ${ADMIN_ORG}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?run make env first}
+      ADMIN_KEY: ${ADMIN_KEY:?run make env first}
+      DISABLE_PRINTING_PLAINTEXT_CREDENTIALS: "true"
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      TZ: UTC
+      MYSQL_HOST: db
+      MYSQL_PORT: "3306"
+      MYSQL_USER: misp
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: misp
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      FASTCGI_LISTEN_STATUS: misp-core:9003
+      PHP_LISTEN_FPM: "true"
+      PHP_MEMORY_LIMIT: 1024M
+      SUPERVISOR_HOST: 127.0.0.1
+      SUPERVISOR_USERNAME: supervisor
+      SUPERVISOR_PASSWORD: supervisor   # upstream default; supervisord listens on 127.0.0.1 inside the container
+
+  misp-nginx:
+    image: ghcr.io/misp/misp-docker/misp-nginx:v2.5.54
+    restart: unless-stopped
+    depends_on:
+      misp-core: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${MISP_HTTP_PORT:-8088}:8080"
+    tmpfs:
+      - /etc/nginx/conf.d:mode=0755,uid=101,gid=101
+      - /var/cache/nginx:mode=0755,uid=101,gid=101
+      - /tmp:mode=1777
+    user: nginx
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      TZ: UTC
+      BASE_URL: ${BASE_URL:-http://localhost:8088}
+      FASTCGI_LISTEN: misp-core:9002
+      FASTCGI_LISTEN_STATUS: misp-core:9003
+
+volumes:
+  sensor_data:
+  mysql_data:
+  cache_data:
+  misp_configs:
+  misp_logs:
+  misp_files:
+  misp_gnupg:

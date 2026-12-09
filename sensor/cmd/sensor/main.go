@@ -5,11 +5,25 @@
 //
 //	-listen   LISTEN    UDP address for MAVLink            (:14550)
 //	-http     HTTP_ADDR health and stats endpoint          (:8080)
-//	-sink     SINK      comma-separated sinks; "file" now   (file)
+//	-sink     SINK      comma-separated: file, misp         (file)
 //	-data     DATA_DIR  where the file sink writes          (.data)
 //	-rules    RULES_DIR detection rules                     (detections/rules)
 //	-mission  MISSION   mission config                      (config/mission.yaml)
+//	-attack   ATTACK_FILE ATT&CK for ICS names, for MISP galaxy tags (detections/attack-ics.tsv)
+//	-intel    INTEL_FILE  offline known-bad list, e.g. config/intel-seed.yaml (none)
 //	-allow-reset ALLOW_RESET=1  enable POST /reset (test harness only)
+//
+// MISP (all optional; without MISP_URL the sensor never contacts MISP):
+//
+//	MISP_URL            e.g. https://misp-nginx:8443
+//	MISP_KEY            API key (from .env, never from a file in the repo)
+//	MISP_VERIFY_TLS     "false" for a local self-signed certificate (true)
+//	MISP_TLP            tag on created events (tlp:amber)
+//	MISP_BLOCKLIST_TAG  tag of the analyst-curated blocklist (stratus-mini:blocklist)
+//	INTEL_REFRESH       how often to pull the blocklist (60s)
+//
+// With MISP_URL and MISP_KEY set the blocklist is pulled; SINK must also
+// include "misp" for alerts to be pushed.
 //
 // HTTP API:
 //
@@ -38,8 +52,11 @@ import (
 	"stratus-mini/sensor/internal/enrich"
 	"stratus-mini/sensor/internal/event"
 	"stratus-mini/sensor/internal/ingest"
+	"stratus-mini/sensor/internal/intel"
+	"stratus-mini/sensor/internal/misp"
 	"stratus-mini/sensor/internal/notify"
 	"stratus-mini/sensor/internal/pipeline"
+	"stratus-mini/sensor/internal/ruletest"
 	"stratus-mini/sensor/internal/sink"
 )
 
@@ -57,26 +74,73 @@ func main() {
 	dataDir := flag.String("data", env("DATA_DIR", ".data"), "directory for the file sink")
 	rulesDir := flag.String("rules", env("RULES_DIR", "detections/rules"), "rules directory")
 	missionFile := flag.String("mission", env("MISSION", "config/mission.yaml"), "mission config")
+	attackFile := flag.String("attack", env("ATTACK_FILE", "detections/attack-ics.tsv"), "ATT&CK for ICS technique names")
+	intelFile := flag.String("intel", env("INTEL_FILE", ""), "offline known-bad indicator file")
 	allowReset := flag.Bool("allow-reset", env("ALLOW_RESET", "") == "1", "enable POST /reset (test harness only)")
 	flag.Parse()
 
+	refresh, err := time.ParseDuration(env("INTEL_REFRESH", "60s"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "INTEL_REFRESH:", err)
+		os.Exit(2)
+	}
+	o := options{listen: *listen, httpAddr: *httpAddr, sinks: *sinks, dataDir: *dataDir, rulesDir: *rulesDir,
+		missionFile: *missionFile, attackFile: *attackFile, intelFile: *intelFile, allowReset: *allowReset,
+		mispURL: os.Getenv("MISP_URL"), mispKey: os.Getenv("MISP_KEY"), mispVerifyTLS: env("MISP_VERIFY_TLS", "true") != "false",
+		mispTLP: env("MISP_TLP", "tlp:amber"), blocklistTag: env("MISP_BLOCKLIST_TAG", misp.TagBlocklist), intelRefresh: refresh}
+
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(log, *listen, *httpAddr, *sinks, *dataDir, *rulesDir, *missionFile, *allowReset); err != nil {
+	if err := run(log, o); err != nil {
 		log.Error("sensor stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missionFile string, allowReset bool) error {
-	mission, err := config.Load(missionFile)
+type options struct {
+	listen, httpAddr, sinks, dataDir, rulesDir, missionFile, attackFile, intelFile string
+	allowReset                                                                     bool
+	mispURL, mispKey, mispTLP, blocklistTag                                        string
+	mispVerifyTLS                                                                  bool
+	intelRefresh                                                                   time.Duration
+}
+
+// services are the optional parts, for /stats.
+type services struct {
+	store  *intel.Store
+	push   *misp.Sink
+	puller *misp.Puller
+}
+
+func run(log *slog.Logger, o options) error {
+	mission, err := config.Load(o.missionFile)
 	if err != nil {
 		return err
 	}
-	rules, err := detect.LoadDir(rulesDir)
+	rules, err := detect.LoadDir(o.rulesDir)
 	if err != nil {
 		return err
 	}
-	configured, err := buildSinks(sinkNames, dataDir)
+
+	svc := services{store: intel.NewStore()}
+	if o.intelFile != "" {
+		inds, err := intel.LoadFile(o.intelFile)
+		if err != nil {
+			return err
+		}
+		svc.store.Replace("file", inds)
+		log.Info("offline intel loaded", "file", o.intelFile, "indicators", len(inds))
+	}
+	var client *misp.Client
+	if o.mispURL != "" {
+		if client, err = misp.New(o.mispURL, o.mispKey, !o.mispVerifyTLS); err != nil {
+			return err
+		}
+		if !o.mispVerifyTLS {
+			log.Warn("MISP TLS certificate is not verified (MISP_VERIFY_TLS=false); use only with a local instance")
+		}
+	}
+
+	configured, err := buildSinks(log, o, client, &svc)
 	if err != nil {
 		return err
 	}
@@ -84,12 +148,14 @@ func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missi
 	out := sink.Multi{recent, configured}
 	defer out.Close()
 
-	l, err := ingest.Listen(listen)
+	l, err := ingest.Listen(o.listen)
 	if err != nil {
 		return err
 	}
+	enricher := enrich.New(mission)
+	enricher.Intel = svc.store
 	p := &pipeline.Pipeline{
-		Enricher:  enrich.New(mission),
+		Enricher:  enricher,
 		Engine:    detect.NewEngine(rules),
 		Sink:      out,
 		Notifiers: []notify.Notifier{&notify.Writer{W: os.Stdout}},
@@ -99,7 +165,12 @@ func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missi
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := &http.Server{Addr: httpAddr, Handler: handler(l, p, recent, allowReset, log), ReadHeaderTimeout: 5 * time.Second}
+	if client != nil {
+		svc.puller = &misp.Puller{Client: client, Store: svc.store, Tag: o.blocklistTag, Every: o.intelRefresh, Log: log}
+		go svc.puller.Run(ctx)
+	}
+
+	srv := &http.Server{Addr: o.httpAddr, Handler: handler(l, p, recent, &svc, o.allowReset, log), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("http", "err", err)
@@ -110,8 +181,8 @@ func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missi
 	done := make(chan struct{})
 	go func() { p.Run(packets); close(done) }()
 
-	log.Info("sensor up", "udp", l.Addr().String(), "http", httpAddr, "rules", len(p.Engine.Rules()), "sink", sinkNames,
-		"swarm", len(mission.Swarm), "ground_stations", len(mission.GroundStations), "allow_reset", allowReset)
+	log.Info("sensor up", "udp", l.Addr().String(), "http", o.httpAddr, "rules", len(p.Engine.Rules()), "sink", o.sinks,
+		"swarm", len(mission.Swarm), "ground_stations", len(mission.GroundStations), "misp", o.mispURL != "", "allow_reset", o.allowReset)
 	if err := l.Run(ctx, packets); err != nil {
 		return err
 	}
@@ -123,35 +194,63 @@ func run(log *slog.Logger, listen, httpAddr, sinkNames, dataDir, rulesDir, missi
 	return nil
 }
 
-func buildSinks(names, dataDir string) (sink.Sink, error) {
+func buildSinks(log *slog.Logger, o options, client *misp.Client, svc *services) (sink.Sink, error) {
 	var out sink.Multi
-	for _, name := range strings.Split(names, ",") {
+	for _, name := range strings.Split(o.sinks, ",") {
 		switch strings.TrimSpace(name) {
 		case "file":
-			f, err := sink.NewFile(dataDir)
+			f, err := sink.NewFile(o.dataDir)
 			if err != nil {
 				return nil, err
 			}
 			out = append(out, f)
+		case "misp":
+			if client == nil {
+				return nil, fmt.Errorf("SINK=misp needs MISP_URL and MISP_KEY (see .env.example)")
+			}
+			techniques, err := ruletest.LoadTechniques(o.attackFile)
+			if err != nil {
+				return nil, fmt.Errorf("galaxy names: %w", err)
+			}
+			svc.push = misp.NewSink(client, misp.SinkConfig{TLP: o.mispTLP, Techniques: techniques, Log: log})
+			out = append(out, svc.push)
 		default:
-			return nil, fmt.Errorf("unknown sink %q (available: file)", name)
+			return nil, fmt.Errorf("unknown sink %q (available: file, misp)", name)
 		}
 	}
 	return out, nil
 }
 
-func handler(l *ingest.Listener, p *pipeline.Pipeline, recent *sink.Memory, allowReset bool, log *slog.Logger) http.Handler {
+func handler(l *ingest.Listener, p *pipeline.Pipeline, recent *sink.Memory, svc *services, allowReset bool, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")
 	})
 	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		type mispStats struct {
+			Push *misp.SinkStats `json:"push,omitempty"`
+			Pull *misp.PullStats `json:"pull,omitempty"`
+		}
+		var ms *mispStats
+		if svc.push != nil || svc.puller != nil {
+			ms = &mispStats{}
+			if svc.push != nil {
+				st := svc.push.Stats()
+				ms.Push = &st
+			}
+			if svc.puller != nil {
+				st := svc.puller.Stats()
+				ms.Pull = &st
+			}
+		}
 		_ = json.NewEncoder(w).Encode(struct {
 			Packets uint64 `json:"packets"`
 			Dropped uint64 `json:"dropped"`
 			pipeline.Snapshot
-		}{l.Stats.Packets.Load(), l.Stats.Dropped.Load(), p.Snapshot()})
+			Intel map[string]intel.SourceStats `json:"intel"`
+			MISP  *mispStats                   `json:"misp,omitempty"`
+		}{l.Stats.Packets.Load(), l.Stats.Dropped.Load(), p.Snapshot(), svc.store.Stats(), ms})
 	})
 	mux.HandleFunc("GET /alerts", func(w http.ResponseWriter, r *http.Request) {
 		var after uint64

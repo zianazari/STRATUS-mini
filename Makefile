@@ -28,10 +28,45 @@ fuzz: ## Fuzz the MAVLink decoder for 60 s (it must never panic)
 attack: ## Replay every attack + benign near-miss; FAIL on a miss, a false positive or a sensor crash
 	@scripts/attack.sh $(if $(ONLY),-only $(ONLY))
 
+## ---- Docker stack: sensor + MISP (Prometheus/Grafana in M4) ----
+.PHONY: env up down nuke logs misp-wait misp-setup misp-status misp-block
+MISPCTL = set -a && . ./.env && set +a && MISP_URL=http://127.0.0.1:$${MISP_HTTP_PORT:-8088} MISP_KEY=$$ADMIN_KEY go run ./sensor/cmd/mispctl
+
+env: ## Create .env with random secrets (once)
+	@scripts/make-env.sh
+
+up: env ## Start sensor + MISP, wait for MISP, then set it up (first start takes several minutes)
+	docker compose up -d --build
+	@$(MISPCTL) wait
+	@$(MISPCTL) setup
+	@echo; echo "MISP:   $$(grep '^BASE_URL=' .env | cut -d= -f2)  (login $$(grep '^ADMIN_EMAIL=' .env | cut -d= -f2), password in .env)"
+	@echo "sensor: http://127.0.0.1:8080/stats   next: make attack"
+
+down: ## Stop the stack (keeps MISP's data)
+	docker compose down
+
+nuke: ## Stop the stack and DELETE its volumes (MISP database, sensor data)
+	docker compose down --volumes
+
+logs: ## Follow the sensor's log
+	docker compose logs -f sensor
+
+misp-wait: ## Wait until MISP answers the API
+	@$(MISPCTL) wait
+
+misp-setup: ## Load galaxies, create tags, publish config/intel-seed.yaml as the blocklist
+	@$(MISPCTL) setup
+
+misp-status: ## Show the blocklist the sensor pulls from MISP
+	@$(MISPCTL) status
+
+misp-block: ## Put a sender on the MISP blocklist: make misp-block SYSID=66 (or IP=a.b.c.d)
+	@$(MISPCTL) block $(if $(SYSID),-sysid $(SYSID)) $(if $(IP),-ip $(IP)) -comment "listed by an analyst with make misp-block"
+
 ## ---- Local demo (no Docker) ----
 .PHONY: sensor sim scenario scenarios alerts
 sensor: ## Run the sensor here: UDP :14550, http://127.0.0.1:8080/stats, alerts in .data/
-	ALLOW_RESET=1 go run ./sensor/cmd/sensor
+	ALLOW_RESET=1 INTEL_FILE=config/intel-seed.yaml go run ./sensor/cmd/sensor
 
 sim: ## Fly the swarm with benign traffic only (Ctrl-C to stop)
 	go run ./simulator run -target $(SENSOR_UDP)

@@ -91,8 +91,8 @@ type Scenario struct {
 func All() []*Scenario {
 	s := []*Scenario{
 		gpsJump(), gpsDrift(), gpsDragOff(), commandInjection(), telemetryReplay(),
-		heartbeatFlood(), geofenceBreach(), malformedPackets(),
-		evasiveManoeuvre(), gcsCommand(), gcsReconnect(), packetLoss(),
+		heartbeatFlood(), geofenceBreach(), malformedPackets(), knownBadSender(),
+		evasiveManoeuvre(), gcsCommand(), gcsReconnect(), packetLoss(), unlistedVisitor(),
 	}
 	sort.SliceStable(s, func(i, j int) bool {
 		if s[i].Kind != s[j].Kind {
@@ -172,6 +172,9 @@ func commandInjection() *Scenario {
 		Name: "command-injection", Kind: Attack, Duration: 5 * time.Second,
 		Description: "an unknown system (sysid 66) force-disarms bravo, retries twice, then orders delta to land",
 		Expect:      []Expect{{"unauthorized-command", 66}},
+		// Once an analyst has put sysid 66 on the MISP blocklist (the demo
+		// in docs/misp.md does), the intel match is correct too.
+		Allow: []Expect{{"known-bad-sender", 66}},
 		Actions: []Action{
 			{At: 0, Label: "sysid 66 -> bravo: COMMAND_LONG ARM_DISARM force-disarm", Do: send(disarm)},
 			{At: 0.5, Label: "sysid 66 -> bravo: retry", Do: send(disarm)},
@@ -215,6 +218,43 @@ func heartbeatFlood() *Scenario {
 			}
 			return nil
 		}}},
+	}
+}
+
+// heartbeats sends n HEARTBEATs at 1 Hz from sysid, like an idle drone.
+func heartbeats(sysID uint8, n int) func(World) error {
+	return func(w World) error {
+		hb := &common.MessageHeartbeat{Type: common.MAV_TYPE_QUADROTOR, Autopilot: common.MAV_AUTOPILOT_PX4,
+			BaseMode: common.MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, SystemStatus: common.MAV_STATE_STANDBY, MavlinkVersion: 3}
+		for i := range n {
+			if i > 0 {
+				time.Sleep(time.Second)
+			}
+			if err := w.Send(sysID, 1, hb); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+// knownBadSender needs threat intelligence: sysid 99 is on the blocklist in
+// config/intel-seed.yaml, which the sensor gets from MISP (Docker stack) or
+// from INTEL_FILE (local runs).
+func knownBadSender() *Scenario {
+	return &Scenario{
+		Name: "known-bad-sender", Kind: Attack, Duration: 5 * time.Second,
+		Description: "sysid 99, on the blocklist (an airframe lost earlier), comes back on the link and only sends HEARTBEATs",
+		Expect:      []Expect{{"known-bad-sender", 99}},
+		Actions:     []Action{{At: 0, Label: "sysid 99 sends HEARTBEAT at 1 Hz for 4 s", Do: heartbeats(99, 4)}},
+	}
+}
+
+func unlistedVisitor() *Scenario {
+	return &Scenario{
+		Name: "unlisted-visitor", Kind: Benign, Duration: 5 * time.Second,
+		Description: "sysid 98, unknown to the mission but not on the blocklist, sends HEARTBEATs (a neighbouring operator's drone)",
+		Actions:     []Action{{At: 0, Label: "sysid 98 sends HEARTBEAT at 1 Hz for 4 s", Do: heartbeats(98, 4)}},
 	}
 }
 
@@ -270,8 +310,14 @@ func malformedPackets() *Scenario {
 	}()
 	return &Scenario{
 		Name: "malformed-packets", Kind: Attack, Duration: 3 * time.Second,
-		Description:  "207 undecodable datagrams (empty, truncated, bad CRC, lying length, 9 kB noise, random bytes); the sensor must count them and keep running",
-		MinMalformed: uint64(len(payloads)),
+		Description: "207 undecodable datagrams (empty, truncated, bad CRC, lying length, 9 kB noise, random bytes); the sensor must count the 206 non-empty ones and keep running",
+		// Every datagram except the empty one must be counted. Docker
+		// Desktop's UDP port forwarding drops zero-length datagrams before
+		// they reach the container (measured: 0 of 1 arrive, while 1-byte
+		// and 9 kB ones do), so against make up the sensor never sees it.
+		// The empty case is still covered by the local run and by
+		// internal/mav's decoder tests.
+		MinMalformed: uint64(len(payloads) - 1),
 		Actions: []Action{{At: 0, Label: "fuzzer sends 207 malformed datagrams", Do: func(w World) error {
 			for _, b := range payloads {
 				if err := w.SendRaw("fuzzer", b); err != nil {

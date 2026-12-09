@@ -71,6 +71,7 @@ Every event is one MAVLink frame.
 | `kin.*` | enrich | on `GLOBAL_POSITION_INT` from a drone with a recent previous position: `dt_s`, `step_m`, `implied_speed_mps`, `reported_speed_mps`, `drift_m`, `window_s` |
 | `geo.inside`, `geo.outside_m`, `geo.alt_rel_m`, `geo.above_ceiling_m` | enrich | swarm positions against `geofence` |
 | `swarm.neighbours`, `swarm.deviation_m`, `swarm.heading_deg` | enrich | swarm positions against neighbours and formation slots (set with at least 2 fresh neighbours while moving) |
+| `intel.listed`, `intel.ip_listed`, `intel.sysid_listed`, `intel.source`, `intel.ref`, `intel.comment` | enrich | every frame whose source IP or sysid is on the known-bad list (MISP pull or `INTEL_FILE`); absent otherwise. Fixtures run against `config/intel-seed.yaml` |
 
 `kin.drift_m` is the distance between where the drone says it is and where its own reported
 velocity, integrated over the last `drift_window` seconds, says it should be. A gap longer than

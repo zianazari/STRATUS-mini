@@ -31,6 +31,7 @@ import (
 	"stratus-mini/sensor/internal/detect"
 	"stratus-mini/sensor/internal/enrich"
 	"stratus-mini/sensor/internal/event"
+	"stratus-mini/sensor/internal/intel"
 	"stratus-mini/sensor/internal/mav"
 	"stratus-mini/sensor/internal/normalize"
 )
@@ -78,8 +79,10 @@ func LoadFixture(path string) (*Fixture, error) {
 
 // Events encodes, decodes and enriches the fixture's frames in order, with
 // a fresh Enricher, exactly as the live pipeline would.
-func (f *Fixture) Events(m *config.Mission) ([]event.Event, error) {
+// in may be nil (no threat intelligence).
+func (f *Fixture) Events(m *config.Mission, in enrich.IntelSource) ([]event.Event, error) {
 	en := enrich.New(m)
+	en.Intel = in
 	var out []event.Event
 	for i, fr := range f.Frames {
 		if fr.SysID < 1 || fr.SysID > 255 || fr.CompID < 0 || fr.CompID > 255 || fr.Seq < 0 || fr.Seq > 255 {
@@ -141,6 +144,9 @@ func (r Report) Failed() bool {
 // Options are the inputs of a run.
 type Options struct {
 	RulesDir, TestsDir, MissionFile, AttackFile string
+	// IntelFile is the offline indicator list fixtures run against
+	// (config/intel-seed.yaml), standing in for MISP. Optional.
+	IntelFile string
 }
 
 // Run loads everything and checks every rule against its fixtures.
@@ -156,6 +162,17 @@ func Run(o Options) (Report, error) {
 	techniques, err := LoadTechniques(o.AttackFile)
 	if err != nil {
 		return Report{}, err
+	}
+
+	var in enrich.IntelSource
+	if o.IntelFile != "" {
+		inds, err := intel.LoadFile(o.IntelFile)
+		if err != nil {
+			return Report{}, err
+		}
+		st := intel.NewStore()
+		st.Replace("file", inds)
+		in = st
 	}
 
 	var rep Report
@@ -178,7 +195,7 @@ func Run(o Options) (Report, error) {
 				rep.Problems = append(rep.Problems, fmt.Sprintf("%s: no fixtures in %s/", r.ID, filepath.Join(o.TestsDir, r.ID, sub)))
 			}
 			for _, f := range files {
-				rep.Cases = append(rep.Cases, runOne(r, mission, f, expect))
+				rep.Cases = append(rep.Cases, runOne(r, mission, in, f, expect))
 			}
 		}
 	}
@@ -193,14 +210,14 @@ func Run(o Options) (Report, error) {
 	return rep, nil
 }
 
-func runOne(r *detect.Rule, m *config.Mission, file string, expect bool) Case {
+func runOne(r *detect.Rule, m *config.Mission, in enrich.IntelSource, file string, expect bool) Case {
 	c := Case{RuleID: r.ID, Fixture: file, Expect: expect, FirstHit: -1}
 	fx, err := LoadFixture(file)
 	if err != nil {
 		c.Err = err
 		return c
 	}
-	events, err := fx.Events(m)
+	events, err := fx.Events(m, in)
 	if err != nil {
 		c.Err = err
 		return c

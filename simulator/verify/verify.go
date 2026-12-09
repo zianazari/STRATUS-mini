@@ -41,6 +41,19 @@ type Stats struct {
 	Dropped   uint64 `json:"dropped"`
 	Frames    uint64 `json:"frames"`
 	Malformed uint64 `json:"malformed"`
+	// Intel is the known-bad indicator count per source (misp, file).
+	Intel map[string]struct {
+		Indicators int `json:"indicators"`
+	} `json:"intel"`
+}
+
+// IntelIndicators is the total known-bad indicator count.
+func (s Stats) IntelIndicators() int {
+	n := 0
+	for _, v := range s.Intel {
+		n += v.Indicators
+	}
+	return n
 }
 
 // Health returns nil if the sensor answers "ok".
