@@ -1,0 +1,49 @@
+# Runs on every push and pull request. Needs no Docker and no MISP:
+# the MISP client is tested against an in-memory fake (sensor/internal/misp).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.x"   # latest patch release of the version in go.mod
+          cache-dependency-path: |
+            sensor/go.sum
+            simulator/go.sum
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l sensor simulator)
+          if [ -n "$unformatted" ]; then echo "not gofmt-ed:"; echo "$unformatted"; exit 1; fi
+      - name: make test (go vet, unit tests, detection fixtures)
+        run: make test
+      - name: race detector
+        run: |
+          cd sensor && go test -race ./...
+          cd ../simulator && go test -race ./...
+      - name: fuzz the MAVLink decoder (30 s)
+        run: cd sensor && go test -run='^$' -fuzz=FuzzDecode -fuzztime=30s ./internal/mav
+      - name: make attack (live UDP replay against a local sensor, SINK=file)
+        run: make attack
+
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: docker compose config
+        run: |
+          cp .env.example .env   # placeholder values, only to render the file
+          docker compose config -q
+      - name: promtool check
+        run: docker run --rm -v "$PWD/deploy/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.16.0 check config /etc/prometheus/prometheus.yml
+      - name: build the sensor image
+        run: docker build -f deploy/sensor.Dockerfile -t stratus-mini/sensor:ci .

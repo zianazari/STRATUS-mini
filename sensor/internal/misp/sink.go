@@ -31,7 +31,7 @@ type SinkConfig struct {
 	Log        *slog.Logger
 }
 
-// SinkStats are the push counters (served on /stats, and as metrics in M4).
+// SinkStats are the push counters (served on /stats and /metrics).
 type SinkStats struct {
 	Pushed     uint64    `json:"pushed"`  // alerts fully recorded in MISP
 	Failed     uint64    `json:"failed"`  // alerts given up on after retries

@@ -28,7 +28,8 @@
 // HTTP API:
 //
 //	GET  /healthz          "ok" while the pipeline runs
-//	GET  /stats            counters (packets, frames, malformed, alerts per rule and drone)
+//	GET  /stats            counters (packets, frames, malformed, alerts per rule and drone) as JSON
+//	GET  /metrics          the same and per-drone swarm state, for Prometheus
 //	GET  /alerts?after=N   alerts with sequence number > N, newest last
 //	POST /reset            forget per-drone history and suppression (only with -allow-reset)
 package main
@@ -53,6 +54,7 @@ import (
 	"stratus-mini/sensor/internal/event"
 	"stratus-mini/sensor/internal/ingest"
 	"stratus-mini/sensor/internal/intel"
+	"stratus-mini/sensor/internal/metrics"
 	"stratus-mini/sensor/internal/misp"
 	"stratus-mini/sensor/internal/notify"
 	"stratus-mini/sensor/internal/pipeline"
@@ -154,7 +156,9 @@ func run(log *slog.Logger, o options) error {
 	}
 	enricher := enrich.New(mission)
 	enricher.Intel = svc.store
+	swarm := metrics.NewSwarm()
 	p := &pipeline.Pipeline{
+		Observer:  swarm,
 		Enricher:  enricher,
 		Engine:    detect.NewEngine(rules),
 		Sink:      out,
@@ -170,7 +174,9 @@ func run(log *slog.Logger, o options) error {
 		go svc.puller.Run(ctx)
 	}
 
-	srv := &http.Server{Addr: o.httpAddr, Handler: handler(l, p, recent, &svc, o.allowReset, log), ReadHeaderTimeout: 5 * time.Second}
+	mux := handler(l, p, recent, &svc, o.allowReset, log)
+	mux.Handle("GET /metrics", metrics.Handler(metrics.Sources{Listener: l, Pipeline: p, Swarm: swarm, Intel: svc.store, Push: svc.push, Pull: svc.puller}))
+	srv := &http.Server{Addr: o.httpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Error("http", "err", err)
@@ -221,7 +227,7 @@ func buildSinks(log *slog.Logger, o options, client *misp.Client, svc *services)
 	return out, nil
 }
 
-func handler(l *ingest.Listener, p *pipeline.Pipeline, recent *sink.Memory, svc *services, allowReset bool, log *slog.Logger) http.Handler {
+func handler(l *ingest.Listener, p *pipeline.Pipeline, recent *sink.Memory, svc *services, allowReset bool, log *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "ok")

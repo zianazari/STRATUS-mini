@@ -28,19 +28,21 @@ fuzz: ## Fuzz the MAVLink decoder for 60 s (it must never panic)
 attack: ## Replay every attack + benign near-miss; FAIL on a miss, a false positive or a sensor crash
 	@scripts/attack.sh $(if $(ONLY),-only $(ONLY))
 
-## ---- Docker stack: sensor + MISP (Prometheus/Grafana in M4) ----
+## ---- Docker stack: sensor + MISP + Prometheus + Grafana ----
 .PHONY: env up down nuke logs misp-wait misp-setup misp-status misp-block
 MISPCTL = set -a && . ./.env && set +a && MISP_URL=http://127.0.0.1:$${MISP_HTTP_PORT:-8088} MISP_KEY=$$ADMIN_KEY go run ./sensor/cmd/mispctl
 
 env: ## Create .env with random secrets (once)
 	@scripts/make-env.sh
 
-up: env ## Start sensor + MISP, wait for MISP, then set it up (first start takes several minutes)
+up: env ## Start the stack, wait for MISP, then set it up (first start takes several minutes)
 	docker compose up -d --build
 	@$(MISPCTL) wait
 	@$(MISPCTL) setup
 	@echo; echo "MISP:   $$(grep '^BASE_URL=' .env | cut -d= -f2)  (login $$(grep '^ADMIN_EMAIL=' .env | cut -d= -f2), password in .env)"
-	@echo "sensor: http://127.0.0.1:8080/stats   next: make attack"
+	@echo "Grafana: http://127.0.0.1:3000  (dashboard opens without login)"
+	@echo "sensor:  http://127.0.0.1:8080/stats and /metrics   Prometheus: http://127.0.0.1:9090"
+	@echo "next:    make attack"
 
 down: ## Stop the stack (keeps MISP's data)
 	docker compose down
@@ -48,7 +50,7 @@ down: ## Stop the stack (keeps MISP's data)
 nuke: ## Stop the stack and DELETE its volumes (MISP database, sensor data)
 	docker compose down --volumes
 
-logs: ## Follow the sensor's log
+logs: ## Follow the sensor's log (all services: docker compose logs -f)
 	docker compose logs -f sensor
 
 misp-wait: ## Wait until MISP answers the API

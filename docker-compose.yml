@@ -1,4 +1,4 @@
-# STRATUS-mini stack: the sensor plus MISP.
+# STRATUS-mini stack: the sensor, MISP, Prometheus and Grafana.
 #
 # The MISP services are taken from the official misp-docker project
 # (https://github.com/MISP/misp-docker, docker-compose.yml), trimmed to what
@@ -8,7 +8,8 @@
 #   changed: named volumes instead of bind mounts; no TLS certificate, so
 #            nginx serves plain HTTP, published on localhost only;
 #            smaller InnoDB buffer for a laptop.
-# Prometheus and Grafana join in milestone 4.
+# Prometheus scrapes the sensor's /metrics; Grafana shows the provisioned
+# dashboard (deploy/grafana) at http://127.0.0.1:3000.
 #
 # Secrets come from .env (make env). Start with make up; MISP needs several
 # minutes on first start.
@@ -40,6 +41,39 @@ services:
       ALLOW_RESET: "1"
     volumes:
       - sensor_data:/data
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    restart: unless-stopped
+    depends_on: [prometheus]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run make env first}
+      # Local demo: the dashboard opens without a login, read-only.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/stratus-mini.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
 
   redis:
     image: ghcr.io/valkey-io/valkey:7.2
@@ -155,6 +189,8 @@ services:
 
 volumes:
   sensor_data:
+  prometheus_data:
+  grafana_data:
   mysql_data:
   cache_data:
   misp_configs:

@@ -34,12 +34,21 @@ type Pipeline struct {
 	Notifiers []notify.Notifier
 	Log       *slog.Logger
 	Now       func() time.Time
+	// Observer, if set, sees every enriched event and every alert (the
+	// metrics package uses it for per-drone state).
+	Observer Observer
 
 	Stats Stats
 }
 
+// Observer watches the pipeline without changing it.
+type Observer interface {
+	ObserveEvent(event.Event)
+	ObserveAlert(event.Alert)
+}
+
 // Stats are the pipeline counters, read by the /stats endpoint (and by
-// Prometheus in M4).
+// /metrics).
 type Stats struct {
 	Frames     atomic.Uint64
 	Malformed  atomic.Uint64
@@ -148,6 +157,9 @@ func (p *Pipeline) enrichStage(in <-chan event.Event, out chan<- event.Event) {
 	defer close(out)
 	for ev := range in {
 		p.Enricher.Enrich(&ev)
+		if p.Observer != nil {
+			p.Observer.ObserveEvent(ev)
+		}
 		out <- ev
 	}
 }
@@ -183,6 +195,9 @@ func (p *Pipeline) sinkStage(alerts <-chan event.Alert, dead <-chan event.DeadLe
 			}
 			p.Stats.perDrone[a.SysID]++
 			p.Stats.mu.Unlock()
+			if p.Observer != nil {
+				p.Observer.ObserveAlert(a)
+			}
 			if err := p.Sink.WriteAlert(ctx, a); err != nil {
 				p.Stats.SinkErrors.Add(1)
 				p.Log.Error("sink alert", "rule", a.RuleID, "err", err)

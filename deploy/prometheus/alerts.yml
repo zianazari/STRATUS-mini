@@ -1,0 +1,51 @@
+# Situational-awareness alerts. Detections themselves are made by the
+# sensor's rules; these turn them, and the health of the swarm and of MISP,
+# into "firing" alerts that Grafana lists. There is no Alertmanager:
+# nobody is paged, the dashboard is the operator's view.
+groups:
+  - name: stratus-mini
+    rules:
+      - alert: SwarmDetection
+        # One alert per rule and sender while it keeps firing, gone two
+        # minutes after the last detection.
+        expr: sum by (rule, severity, sysid) (increase(stratus_alerts_total[2m])) > 0
+        labels:
+          source: sensor
+        annotations:
+          summary: "{{ $labels.rule }} from sysid {{ $labels.sysid }}"
+
+      - alert: DroneSilent
+        # 10 s = two scrapes; the timestamp is only as fresh as the last scrape.
+        expr: time() - stratus_system_last_seen_timestamp_seconds{role="swarm"} > 10
+        for: 5s
+        labels:
+          severity: high
+          source: health
+        annotations:
+          summary: "{{ $labels.name }} (sysid {{ $labels.sysid }}) has sent nothing for 10 s"
+
+      - alert: SensorDown
+        expr: up{job="stratus-sensor"} == 0
+        for: 15s
+        labels:
+          severity: critical
+          source: health
+        annotations:
+          summary: "Prometheus cannot scrape the sensor"
+
+      - alert: MispPushFailing
+        expr: sum(increase(stratus_misp_push_total{result!="ok"}[5m])) > 0
+        labels:
+          severity: medium
+          source: misp
+        annotations:
+          summary: "Alerts failed to reach MISP or were dropped in the last 5 minutes"
+
+      - alert: MispBlocklistStale
+        # 5 missed pulls at the 30 s refresh of docker-compose.yml.
+        expr: stratus_misp_enabled == 1 and time() - stratus_misp_pull_last_success_timestamp_seconds > 150
+        labels:
+          severity: medium
+          source: misp
+        annotations:
+          summary: "The blocklist has not been refreshed from MISP for over 2.5 minutes"

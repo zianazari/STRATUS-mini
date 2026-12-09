@@ -1,7 +1,9 @@
 // Package sink is the last filter: where alerts (and undecodable datagrams)
 // are recorded or forwarded. Every destination implements Sink, so the file
-// sink, the MISP sink (M3) and the metrics sink (M4) are interchangeable and
-// can be combined with Multi.
+// sink, the in-memory sink behind GET /alerts and the MISP sink
+// (internal/misp) are interchangeable and can be combined with Multi.
+// Prometheus metrics are not a sink: they watch the pipeline through
+// pipeline.Observer and are read at scrape time.
 package sink
 
 import (

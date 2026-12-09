@@ -1,32 +1,222 @@
 # STRATUS-mini
 
-A small, runnable prototype of cyber-physical threat detection for a drone swarm: a Go
-simulator flies four drones and sends MAVLink telemetry over UDP, mixed with attacks and
-benign near-misses. A Go sensor decodes the traffic, enriches it with per-drone state and
-runs YAML detection rules with test fixtures. Alerts go to a file and to MISP; MISP's
-analyst-curated blocklist comes back into detection.
+A small, runnable prototype of cyber-physical threat detection for a drone swarm.
 
-> **Status: milestone 3 of 4.** Done so far: the simulator, the sensor pipeline, seven rules
-> (GPS spoofing, unauthorized command, telemetry replay, heartbeat flood, geofence, swarm
-> consistency, known-bad sender), `make test`, `make attack`, and MISP push/pull in Docker.
-> Still to come: Prometheus/Grafana, CI and the full README (M4).
+A Go simulator flies a swarm of four drones and a ground station. They talk MAVLink over UDP,
+and the simulator mixes nine attacks and five benign near-misses into the traffic. A Go sensor
+decodes every frame and keeps per-drone state, including a cross-check of each drone against its
+neighbours. It runs YAML detection rules that each come with test fixtures. Alerts go to:
 
-```bash
-make test                          # unit tests + detection fixtures, no Docker, no MISP
-make attack                        # every attack + benign near-miss, live over UDP; fails on any miss,
-                                   # false positive or sensor crash (about 3 minutes)
-make sensor                        # terminal 1: the sensor on UDP :14550
-make scenario NAME=gps-dragoff     # terminal 2: fly the swarm with one scenario (make scenarios lists them)
-make alerts
+- MISP, as threat intelligence;
+- Prometheus and Grafana, as a live picture of the swarm;
+- a JSON Lines file.
 
-make up                            # Docker: sensor + MISP (first start takes several minutes)
-make attack                        # now runs against the Docker sensor and fills MISP
-make misp-block SYSID=66           # an analyst lists a sender; the sensor pulls it within 30 s
-make down
+An analyst's MISP blocklist flows back into detection.
+
+It is a portfolio project for cyber defence of uncrewed systems, built around the three areas
+of the EDF project STRATUS: Threat Sensing, Threat Intelligence and Situational Awareness. The
+data is simulated and the project says so throughout; see [Limitations](#limitations).
+
+![Grafana dashboard during make attack](docs/img/dashboard.png)
+
+## How it maps to STRATUS
+
+| Area | What STRATUS-mini does | Where |
+|---|---|---|
+| **Threat Sensing** | Decodes MAVLink 2 from UDP and survives malformed input (fuzzed). Enriches each frame with sequence/clock history, heartbeat rates, kinematics, the geofence, and a **swarm-consistency check of each drone against its neighbours**. Seven YAML rules, each with should-fire and should-not-fire fixtures, mapped to verified ATT&CK for ICS IDs. | [sensor/](sensor/), [detections/](detections/) |
+| **Threat Intelligence** | Pushes each alert to MISP over its REST API, written in Go: one event per rule per day, TLP and ATT&CK galaxy tags, sysid and IP attributes, sightings on repeats. Pulls the analyst-curated blocklist back every 30 s and matches every frame against it. Observations and vetted indicators are kept apart, so the sensor cannot blocklist its own sender. | [sensor/internal/misp/](sensor/internal/misp/), [docs/misp.md](docs/misp.md) |
+| **Situational Awareness** | `/metrics` for Prometheus: per-drone last seen, battery, swarm deviation, distance outside the fence, speed; alerts by rule, severity and sender; MISP push/pull health. A provisioned Grafana dashboard and Prometheus alert rules (detections, silent drones, MISP failures) show what is happening now. | [sensor/internal/metrics/](sensor/internal/metrics/), [deploy/](deploy/) |
+| **Integration** | Docker Compose: sensor, MISP (official images, pinned), Prometheus, Grafana. Secrets in `.env`, generated, never committed. `make` targets for everything; CI on GitHub Actions. | [docker-compose.yml](docker-compose.yml), [Makefile](Makefile) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph sim["simulator (Go)"]
+    swarm["4 drones + ground station<br/>HEARTBEAT, GLOBAL_POSITION_INT,<br/>SYS_STATUS, COMMAND_LONG"]
+    scen["attack and benign<br/>scenarios"]
+  end
+  swarm -- "MAVLink 2 / UDP" --> ingest
+  scen -- "MAVLink 2 / UDP" --> ingest
+  subgraph sensor["sensor (Go): pipes and filters"]
+    ingest --> normalize --> enrich --> detect --> sinks
+    rules[("YAML rules<br/>+ fixtures")] -.-> detect
+    intel[("known-bad<br/>indicators")] -.-> enrich
+  end
+  sinks -- "events, attributes,<br/>tags, sightings" --> misp[("MISP")]
+  misp -- "blocklist pull<br/>(to_ids, tagged)" --> intel
+  sinks --> file[("alerts.jsonl")]
+  sensor -- "/metrics" --> prom["Prometheus<br/>+ alert rules"] --> grafana["Grafana dashboard"]
+  analyst(["analyst"]) -- "curates blocklist" --> misp
 ```
 
-It needs Go 1.26 or newer. If your local Go is older, the `go` command downloads 1.26
-automatically (`GOTOOLCHAIN=auto`, the default).
+Each sensor stage is a goroutine joined to the next by a bounded channel. A slow sink (MISP
+over HTTP) can slow only the tail of the pipeline. The UDP receive loop never blocks: when the
+pipeline is full, it drops datagrams and counts them. `Sink` and `Notifier` are interfaces, so
+file, MISP and memory sinks combine freely (`SINK=file,misp`).
 
-See [detections/README.md](detections/README.md) for the rule and fixture format and
-[docs/misp.md](docs/misp.md) for the MISP integration.
+## Run it
+
+You need Go 1.26 or newer. With an older local Go, the `go` command downloads 1.26 by itself
+(`GOTOOLCHAIN=auto`, the default). Docker is only needed for the full stack, which uses about
+2 GB of RAM (measured: MariaDB and MISP take most of it).
+
+```bash
+make test        # go vet, unit tests, all 41 detection fixtures. No Docker, no MISP.
+make attack      # 14 scenarios live over UDP. FAILS on any missed attack, any alert on benign
+                 # traffic, or a sensor that crashes or stops answering (about 3 minutes).
+```
+
+Without a running stack, `make attack` starts a private sensor with `SINK=file`. The blocklist
+then comes from the offline seed file [config/intel-seed.yaml](config/intel-seed.yaml).
+
+The full stack:
+
+```bash
+make up          # sensor, MISP, Prometheus, Grafana; waits for MISP, then prepares it
+                 # (first start: several minutes while MISP initialises its database)
+make attack      # the same 14 scenarios, now against the Docker sensor
+```
+
+Then open:
+
+- **Grafana:** http://127.0.0.1:3000. The dashboard opens without a login.
+- **MISP:** http://localhost:8088. The login is `admin@stratus-mini.test`; the password is in
+  `.env`.
+- **Sensor:** http://127.0.0.1:8080/stats and `/metrics`, and `make alerts` for the latest
+  alerts.
+
+The analyst loop in MISP:
+
+```bash
+make misp-block SYSID=66                  # list the command injector in MISP
+make scenario NAME=command-injection      # within 30 s, known-bad-sender fires too
+make down                                 # stop (data kept); make nuke deletes the volumes
+```
+
+Smaller pieces: `make sensor` and `make scenario NAME=gps-dragoff` run without Docker, and
+`make help` lists every target.
+
+## What it detects
+
+| Rule | Catches | ATT&CK for ICS |
+|---|---|---|
+| `gps-spoof-kinematic` | a position that jumps or drifts against the drone's own reported velocity | T1692.002 Unauthorized Message: Reporting Message |
+| `swarm-position-inconsistent` | a drone whose position disagrees with its neighbours and the formation: catches the careful spoofer whose velocity follows the fake track | T1692.002 |
+| `unauthorized-command` | `COMMAND_LONG`, `COMMAND_INT`, `SET_MODE` or `SET_POSITION_TARGET_*` from anything but the ground station | T1692.001 Unauthorized Message: Command Message |
+| `telemetry-replay` | repeated or backwards sequence numbers or drone clock from one sender (counter wraparound handled) | T1692.002 |
+| `heartbeat-flood` | HEARTBEAT rate per sysid or per source IP far above 1 Hz | T0814 Denial of Service |
+| `geofence-violation` | a position outside the operating polygon or above the ceiling | none: an effect, not a technique |
+| `known-bad-sender` | a source IP or sysid on the MISP blocklist | none: an indicator match |
+
+Every ATT&CK ID is checked against MITRE's STIX data for ATT&CK for ICS v20.1
+([detections/attack-ics.tsv](detections/attack-ics.tsv)). The fixture runner fails any rule
+with an ID that is not on that list. Two of the obvious candidates, T0855 and T0856, were
+revoked in v20 and replaced by T1692.001 and T1692.002, which is why those two are used.
+
+The scenarios behind `make attack`:
+
+- **Attacks:**
+  - GPS jump, slow drift, and careful drag-off;
+  - command injection (force-disarm);
+  - telemetry replay;
+  - heartbeat flood;
+  - geofence breach;
+  - 207 malformed datagrams;
+  - a blocklisted sender.
+- **Benign near-misses that must stay quiet:**
+  - a fast but possible evasive manoeuvre;
+  - a legitimate ground-station command;
+  - a ground-station reconnect burst;
+  - 5 % packet loss with a 1.5 s outage;
+  - an unknown but unlisted visitor.
+
+Rule format, fields and fixtures: [detections/README.md](detections/README.md). What to do when
+each rule fires: [docs/runbooks.md](docs/runbooks.md).
+
+## Layout
+
+```
+sensor/                 Go module: the sensor
+  cmd/sensor            UDP in, pipeline, HTTP: /healthz /stats /alerts /metrics
+  cmd/detect            fixture runner (make test) and single-fixture explainer
+  cmd/mispctl           MISP setup, blocklist, status
+  internal/             ingest, mav, normalize, enrich, detect, sink, notify, pipeline,
+                        intel, misp, metrics, config, ruletest
+simulator/              Go module: swarm, scenarios, attack harness (make attack)
+detections/             rules/*.yaml, tests/<rule>/should_fire|should_not_fire/*.json
+config/                 mission (swarm, slots, geofence, thresholds) and offline intel seed
+deploy/                 sensor Dockerfile, Prometheus config and alert rules, Grafana provisioning
+docs/                   MISP integration, runbooks
+```
+
+The layout follows [falcon](https://github.com/zianazari/falcon), my earlier industrial
+network detection project: a Go pipeline, YAML rules with fixtures, an attack simulator, a
+Makefile and Docker.
+
+## Testing and CI
+
+- **Fixtures:** every rule has should-fire and should-not-fire fixtures. These are short
+  sequences of frames, encoded to real MAVLink bytes and run through the real decoder and
+  enricher.
+- **Unit tests:** every package has them. The MISP client runs against an in-memory fake MISP;
+  [docs/misp.md](docs/misp.md) lists what was also checked against a live MISP 2.5.54.
+- **Fuzzing:** `make fuzz` fuzzes the MAVLink decoder.
+- **Attack harness:** `make attack` tests the whole sensor from the outside. It is also a check
+  on the tests themselves: switching a rule off makes it fail with MISSED, and loosening a
+  threshold makes it fail with FALSE POSITIVE.
+- **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs a gofmt check, `make test`,
+  the race detector, 30 s of fuzzing, `make attack`, `docker compose config`, `promtool check`
+  and the sensor image build. CI never needs MISP or Docker Compose to be running.
+
+Dependencies are kept small: the sensor imports
+[gomavlib](https://github.com/bluenviron/gomavlib) (MAVLink dialect) and yaml.v3, nothing else.
+The MISP client and the Prometheus exporter use the standard library.
+
+## Limitations
+
+This is a prototype built to show an approach. Before relying on any of it, read these:
+
+- **Simulated data only.** The sensor has never seen a real drone, real radio link, PX4 or
+  ArduPilot. There is no SITL (software-in-the-loop) yet. Real autopilots send dozens more
+  message types, at other rates and with other noise. The thresholds (30 m/s implied speed,
+  10 m drift, 35 m swarm deviation) are tuned to this simulator and would need re-tuning on
+  real flight logs.
+- **Horizontal only.** Kinematic and swarm checks ignore altitude. The swarm check needs at
+  least two fresh neighbours and a moving formation, and a planned formation change that is
+  not in `config/mission.yaml` will look like an attack.
+- **The sysid is trusted.** MAVLink 2 signing is not used or verified. An attacker who sends as
+  the ground station (sysid 255) is not an unauthorized commander to this sensor. Signing is
+  the real fix; detection here is a second layer.
+- **Replay detection has blind spots:**
+  - links with redundant radios that deliver each frame twice;
+  - an attacker who silences the real drone for more than 3 s and then takes over its stream;
+  - a drone that reboots in under 3 s looks like a replay.
+- **One sensor, one link.** There is no sensor fusion, no RF-layer sensing (jamming, GNSS
+  signal quality), and no multi-swarm or multi-site view.
+- **The MISP setup is local:**
+  - the sensor uses the admin API key;
+  - plain HTTP on localhost;
+  - events are never published;
+  - the blocklist and sysid conventions (`stratus-mini:*` tags) are this project's own, not a
+    published taxonomy.
+
+  [docs/misp.md](docs/misp.md) says what production would change.
+- **Situational awareness is a dashboard, not an operator console:**
+  - Prometheus holds counts and gauges, not alert text. The details are in `/alerts`, the
+    JSON Lines file and MISP.
+  - There is no Alertmanager, so nobody is paged.
+  - Grafana opens read-only without a login, which is right for a laptop demo only.
+- **Docker Desktop specifics.** All senders reach the containerised sensor from the Docker
+  gateway address. The UDP forwarder drops zero-length datagrams, so the malformed-packets
+  scenario allows for that (explained in its code).
+
+## Credits
+
+- **MISP services:** [MISP/misp-docker](https://github.com/MISP/misp-docker), images pinned to
+  v2.5.54. The compose file is trimmed from theirs; [docs/misp.md](docs/misp.md) lists the
+  changes.
+- **MAVLink:** [bluenviron/gomavlib](https://github.com/bluenviron/gomavlib).
+- **ATT&CK:** technique IDs and names from [MITRE ATT&CK for ICS](https://attack.mitre.org/)
+  v20.1. ATT&CK is a registered trademark of The MITRE Corporation.
+- **Galaxy names:** MISP's `mitre-attack-pattern` galaxy (MISP/misp-galaxy).
