@@ -19,6 +19,24 @@ data is simulated and the project says so throughout; see [Limitations](#limitat
 
 ![Grafana dashboard during make attack](docs/img/dashboard.png)
 
+## Technology
+
+<p align="left">
+  <img src="https://skillicons.dev/icons?i=go,docker,prometheus,grafana,githubactions,linux,bash&theme=dark" alt="Go, Docker, Prometheus, Grafana, GitHub Actions, Linux and Bash" />
+  <img src="https://img.shields.io/badge/MAVLink%202-0B3D91?style=for-the-badge" alt="MAVLink 2" />
+  <img src="https://img.shields.io/badge/MISP%202.5-1F5D8C?style=for-the-badge" alt="MISP 2.5" />
+  <img src="https://img.shields.io/badge/ATT%26CK%20for%20ICS-C8102E?style=for-the-badge" alt="MITRE ATT&CK for ICS" />
+  <img src="https://img.shields.io/badge/YAML%20rules-CB171E?style=for-the-badge&logo=yaml&logoColor=white" alt="YAML rules" />
+</p>
+
+| Part | Built with |
+|---|---|
+| Sensor and swarm simulator | Go 1.26, standard library first; gomavlib for the MAVLink 2 common dialect; distroless Docker image |
+| Detection rules | YAML rules with JSON fixtures, run by the Go engine; ATT&CK for ICS IDs checked against MITRE's STIX data |
+| Threat intelligence | MISP 2.5.54 (official misp-docker images) over its REST API, client written in Go with the standard library |
+| Situational awareness | Prometheus 3 (text exposition written with the standard library, alert rules) and a provisioned Grafana 13 dashboard |
+| Stack and CI | Docker Compose, Make, GitHub Actions (gofmt, vet, race detector, fuzzing, live attack replay, promtool) |
+
 ## How it maps to STRATUS
 
 | Area | What STRATUS-mini does | Where |
@@ -29,6 +47,21 @@ data is simulated and the project says so throughout; see [Limitations](#limitat
 | **Integration** | Docker Compose: sensor, MISP (official images, pinned), Prometheus, Grafana. Secrets in `.env`, generated, never committed. `make` targets for everything; CI on GitHub Actions. | [docker-compose.yml](docker-compose.yml), [Makefile](Makefile) |
 
 ## Architecture
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" width="100%"
+       alt="Animated architecture. A simulated drone swarm and an attacker send MAVLink 2 over UDP to the Go sensor (ingest, normalize, enrich, detect, sink). Blue telemetry passes without alerts. A red spoofed position is flagged by enrich with a 250 m swarm deviation, detect raises swarm-position-inconsistent, and the sink records it in MISP with a sighting while Grafana shows an active alert. An amber malformed datagram drops into the dead letters. Purple dots carry the MISP blocklist back into the sensor; grey dots are Prometheus scraping /metrics.">
+</p>
+
+Blue dots are ordinary telemetry: it is decoded and enriched, and no rule matches. A **red**
+spoofed position is caught when enrich finds it 250 m away from where its neighbours put it;
+detect raises an alert, and the sink records it in MISP and in `alerts.jsonl`, and Grafana
+shows it. An **amber** malformed datagram is counted and kept as a dead letter instead of
+crashing anything. **Purple** dots are the analyst's blocklist coming back from MISP; **grey**
+dots are Prometheus scraping the sensor.
+
+<details>
+<summary>The same architecture as a Mermaid diagram</summary>
 
 ```mermaid
 flowchart LR
@@ -49,6 +82,8 @@ flowchart LR
   sensor -- "/metrics" --> prom["Prometheus<br/>+ alert rules"] --> grafana["Grafana dashboard"]
   analyst(["analyst"]) -- "curates blocklist" --> misp
 ```
+
+</details>
 
 Each sensor stage is a goroutine joined to the next by a bounded channel. A slow sink (MISP
 over HTTP) can slow only the tail of the pipeline. The UDP receive loop never blocks: when the

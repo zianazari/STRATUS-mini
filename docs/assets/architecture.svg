@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 450" width="960" height="450" role="img" aria-labelledby="title desc" xml:space="preserve">
+<title id="title">STRATUS-mini architecture</title>
+<desc id="desc">A simulated drone swarm and an attacker send MAVLink 2 over UDP to a Go sensor built as pipes and filters: ingest, normalize, enrich, detect, sink. Blue telemetry passes without alerts. A red spoofed position is caught when enrich finds a 250 m swarm deviation; detect raises swarm-position-inconsistent and the sink records it in MISP as an event with a sighting, and Grafana shows an active alert. An amber malformed datagram goes to the dead letters. Green dots carry the analyst-curated blocklist from MISP back into the sensor every 30 s. Grey dots are Prometheus scraping /metrics for Grafana.</desc>
+<style>
+svg{--bg:#ffffff;--card:#f6f8fa;--ink:#1f2328;--muted:#59636e;--line:#d1d9e0;--accent:#0969da;--alert:#cf222e;
+--ok:#1a7f37;--warn:#9a6700;--code:#eef1f4;--chip:#ddf4ff;--intel:#8250df;--aware:#1a7f37}
+@media (prefers-color-scheme: dark){svg{--bg:#0d1117;--card:#151b23;--ink:#e6edf3;--muted:#9198a1;--line:#3d444d;
+--accent:#4493f8;--alert:#f85149;--ok:#3fb950;--warn:#d29922;--code:#1f2630;--chip:#0c2d6b;--intel:#ab7df8;--aware:#3fb950}}
+text{white-space:pre;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif;fill:var(--ink);font-size:12px}
+.bg{fill:var(--bg);stroke:var(--line)}
+.card{fill:var(--card);stroke:var(--line);stroke-width:1.2}
+.mono{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:11px}
+.h1{font-size:15px;font-weight:600}
+.sub{fill:var(--muted);font-size:11px}
+.tag{font-size:10.5px;font-weight:700;letter-spacing:.06em}
+.accent{fill:var(--accent)}.alert{fill:var(--alert)}.ok{fill:var(--ok)}.warn{fill:var(--warn)}.intel{fill:var(--intel)}.aware{fill:var(--aware)}
+.b{font-weight:600}
+.flow{stroke:var(--muted);stroke-width:1.5;fill:none}
+.dash{stroke-dasharray:4 4}
+.chipbg{fill:var(--chip)}
+.alertbg{fill:var(--alert)}.okbg{fill:var(--ok)}.warnbg{fill:var(--warn)}.accentbg{fill:var(--accent)}.mutedbg{fill:var(--muted)}.intelbg{fill:var(--intel)}
+.white{fill:#fff;font-weight:700;font-size:11px}
+.ah{fill:var(--muted)}
+@media (prefers-reduced-motion: reduce){*{animation:none!important}.packet{display:none}}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="449" rx="12" class="bg"/>
+<text x="24" y="30" class="h1">STRATUS-mini</text>
+<text x="134" y="30" class="sub">simulated swarm in, threat intelligence and situational awareness out</text>
+<text x="215" y="56" class="tag accent">THREAT SENSING</text>
+<text x="660" y="56" class="tag intel">THREAT INTELLIGENCE</text>
+<text x="548" y="300" class="tag aware">SITUATIONAL AWARENESS</text>
+<path d="M170,98 C196,98 196,121 222,121" class="flow" marker-end="url(#arrow)"/>
+<path d="M170,178 C196,178 196,121 222,121" class="flow" marker-end="url(#arrow)"/>
+<text x="95" y="224" class="sub mono" text-anchor="middle">MAVLink 2 · UDP :14550</text>
+<path d="M615,121 C638,121 638,98 660,98" class="flow" marker-end="url(#arrow)"/>
+<path d="M615,135 C640,135 648,152 670,152 H830" class="flow" marker-end="url(#arrow)"/>
+<path d="M830,98 H802" class="flow" marker-end="url(#arrow)"/>
+<path d="M731,122 V262 H412 V236" class="flow dash" marker-end="url(#arrow)"/>
+<text x="246" y="279" class="sub">blocklist pull every 30 s · to_ids only, never the sensor’s own alerts</text>
+<path d="M336,134 V190" class="flow dash" marker-end="url(#arrow)"/>
+<path d="M488,190 V134" class="flow dash" marker-end="url(#arrow)"/>
+<path d="M412,190 V134" class="flow dash" marker-end="url(#arrow)"/>
+<path d="M600,170 V308" class="flow" marker-end="url(#arrow)"/>
+<path d="M688,330 H740" class="flow" marker-end="url(#arrow)"/>
+<text x="606" y="190" class="sub mono">/metrics</text>
+<rect x="20" y="70" width="150" height="56" rx="8" class="card"/>
+<text x="95.0" y="95.0" class="b" text-anchor="middle">Drone swarm</text>
+<text x="95.0" y="111.0" class="sub" text-anchor="middle">4 drones + ground station</text>
+<rect x="20" y="152" width="150" height="52" rx="8" class="card"/>
+<text x="95.0" y="175.0" class="b" text-anchor="middle">Attacker</text>
+<text x="95.0" y="191.0" class="sub" text-anchor="middle">spoof · inject · replay · flood</text>
+<rect x="215" y="66" width="400" height="104" rx="8" class="card"/>
+<text x="415" y="86" class="b" text-anchor="middle">Go sensor · pipes and filters</text>
+<text x="415" y="101" class="sub" text-anchor="middle">bounded channels · one goroutine per stage</text>
+<rect x="227" y="108" width="66" height="26" rx="13" class="chipbg "/>
+<text x="260" y="125" text-anchor="middle">ingest</text>
+<rect x="303" y="108" width="66" height="26" rx="13" class="chipbg "/>
+<text x="336" y="125" text-anchor="middle">normalize</text>
+<rect x="379" y="108" width="66" height="26" rx="13" class="chipbg "/>
+<text x="412" y="125" text-anchor="middle">enrich</text>
+<rect x="455" y="108" width="66" height="26" rx="13" class="chipbg "/>
+<text x="488" y="125" text-anchor="middle">detect</text>
+<rect x="531" y="108" width="66" height="26" rx="13" class="chipbg "/>
+<text x="564" y="125" text-anchor="middle">sink</text>
+<rect x="232" y="190" width="108" height="46" rx="8" class="card"/>
+<text x="286.0" y="210.0" class="b" text-anchor="middle">dead letters</text>
+<text x="286.0" y="226.0" class="sub" text-anchor="middle">counted, kept</text>
+<rect x="358" y="190" width="108" height="46" rx="8" class="card" stroke-dasharray="5 4"/>
+<text x="412.0" y="210.0" class="b" text-anchor="middle">known-bad</text>
+<text x="412.0" y="226.0" class="sub" text-anchor="middle">IPs · sysids</text>
+<rect x="474" y="190" width="126" height="46" rx="8" class="card" stroke-dasharray="5 4"/>
+<text x="537.0" y="210.0" class="b mono" text-anchor="middle">detections/*.yaml</text>
+<text x="537.0" y="226.0" class="sub" text-anchor="middle">7 rules · fixtures</text>
+<rect x="660" y="70" width="142" height="52" rx="8" class="card"/>
+<text x="731.0" y="93.0" class="b" text-anchor="middle">MISP</text>
+<text x="731.0" y="109.0" class="sub" text-anchor="middle">events · tags · sightings</text>
+<rect x="830" y="70" width="110" height="52" rx="8" class="card"/>
+<text x="885.0" y="93.0" class="b" text-anchor="middle">Analyst</text>
+<text x="885.0" y="109.0" class="sub" text-anchor="middle">curates blocklist</text>
+<rect x="830" y="134" width="110" height="36" rx="8" class="card"/>
+<text x="885.0" y="156.0" class="b mono" text-anchor="middle">alerts.jsonl</text>
+<rect x="548" y="308" width="140" height="44" rx="8" class="card"/>
+<text x="618.0" y="327.0" class="b" text-anchor="middle">Prometheus</text>
+<text x="618.0" y="343.0" class="sub" text-anchor="middle">scrape 5 s · alert rules</text>
+<rect x="740" y="300" width="200" height="60" rx="8" class="card"/>
+<text x="840.0" y="327.0" class="b" text-anchor="middle">Grafana</text>
+<text x="840.0" y="343.0" class="sub" text-anchor="middle">swarm health · active alerts</text>
+<circle cx="30" cy="410" r="5" class="accentbg"/>
+<text x="40" y="414" class="sub">telemetry</text>
+<circle cx="130" cy="410" r="5" class="alertbg"/>
+<text x="140" y="414" class="sub">spoofed position → alert</text>
+<circle cx="318" cy="410" r="5" class="warnbg"/>
+<text x="328" y="414" class="sub">malformed datagram</text>
+<circle cx="470" cy="410" r="5" class="intelbg"/>
+<text x="480" y="414" class="sub">blocklist pull</text>
+<circle cx="590" cy="410" r="5" class="mutedbg"/>
+<text x="600" y="414" class="sub">metrics scrape</text>
+<text x="24" y="436" class="sub">Every rule maps to a verified ATT&amp;CK for ICS ID where one fits · MISP is optional: SINK=file runs with no Docker</text>
+<circle r="4.5" class="packet accentbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="0.0s"/><animateMotion dur="4s" begin="0.0s" repeatCount="indefinite" path="M170,98 C196,98 196,121 222,121 H488"/><animate attributeName="opacity" dur="4s" begin="0.0s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.86;0.97;1"/></circle>
+<circle r="4.5" class="packet accentbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="0.67s"/><animateMotion dur="4s" begin="0.67s" repeatCount="indefinite" path="M170,98 C196,98 196,121 222,121 H488"/><animate attributeName="opacity" dur="4s" begin="0.67s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.86;0.97;1"/></circle>
+<circle r="4.5" class="packet accentbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="1.33s"/><animateMotion dur="4s" begin="1.33s" repeatCount="indefinite" path="M170,98 C196,98 196,121 222,121 H488"/><animate attributeName="opacity" dur="4s" begin="1.33s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.86;0.97;1"/></circle>
+<circle r="4.5" class="packet accentbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="2.0s"/><animateMotion dur="4s" begin="2.0s" repeatCount="indefinite" path="M170,98 C196,98 196,121 222,121 H488"/><animate attributeName="opacity" dur="4s" begin="2.0s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.86;0.97;1"/></circle>
+<circle r="4.5" class="packet accentbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="2.67s"/><animateMotion dur="4s" begin="2.67s" repeatCount="indefinite" path="M170,98 C196,98 196,121 222,121 H488"/><animate attributeName="opacity" dur="4s" begin="2.67s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.86;0.97;1"/></circle>
+<circle r="4.5" class="packet accentbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="3.33s"/><animateMotion dur="4s" begin="3.33s" repeatCount="indefinite" path="M170,98 C196,98 196,121 222,121 H488"/><animate attributeName="opacity" dur="4s" begin="3.33s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.86;0.97;1"/></circle>
+<circle r="6" class="packet alertbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="1.0s"/><animateMotion dur="9s" begin="1.0s" repeatCount="indefinite" path="M170,178 C196,178 196,121 222,121 H597 C638,121 638,98 660,98" keyPoints="0;1;1" keyTimes="0;0.6;1" calcMode="linear"/><animate attributeName="opacity" dur="9s" begin="1.0s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.6;0.62;1"/></circle>
+<g opacity="0"><rect x="356" y="44" width="112" height="18" rx="9" class="alertbg"/><text x="412" y="57" class="white" text-anchor="middle">swarm Δ 250 m</text><animate attributeName="opacity" dur="9s" begin="1.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.27999999999999997;0.300;0.42;0.440;1"/></g>
+<g opacity="0"><rect x="455" y="108" width="66" height="26" rx="13" class="alertbg"/><text x="488" y="125" class="white" text-anchor="middle">detect</text><animate attributeName="opacity" dur="9s" begin="1.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.374;0.394;0.544;0.564;1"/></g>
+<g opacity="0"><text x="415" y="160" class="b alert" text-anchor="middle">swarm-position-inconsistent · T1692.002</text><animate attributeName="opacity" dur="9s" begin="1.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.384;0.404;0.804;0.824;1"/></g>
+<g opacity="0"><rect x="672" y="128" width="118" height="18" rx="9" class="alertbg"/><text x="731" y="141" class="white" text-anchor="middle">+ event · sighting</text><animate attributeName="opacity" dur="9s" begin="1.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.59;0.610;0.85;0.870;1"/></g>
+<g opacity="0"><rect x="770" y="364" width="140" height="20" rx="10" class="alertbg"/><text x="840" y="378" class="white" text-anchor="middle">1 active alert</text><animate attributeName="opacity" dur="9s" begin="1.0s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.63;0.650;0.96;0.980;1"/></g>
+<circle r="4" class="packet alertbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="5.59s"/><animateMotion dur="9s" begin="5.59s" repeatCount="indefinite" path="M615,135 C640,135 648,152 670,152 H830" keyPoints="0;1;1" keyTimes="0;0.08;1" calcMode="linear"/><animate attributeName="opacity" dur="9s" begin="5.59s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.08;0.09;1"/></circle>
+<circle r="5" class="packet warnbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="5.5s"/><animateMotion dur="9s" begin="5.5s" repeatCount="indefinite" path="M170,178 C196,178 196,121 222,121 H336 V212" keyPoints="0;1;1" keyTimes="0;0.3;1" calcMode="linear"/><animate attributeName="opacity" dur="9s" begin="5.5s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.3;0.36;1"/></circle>
+<circle r="4.5" class="packet intelbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="0.5s"/><animateMotion dur="6s" begin="0.5s" repeatCount="indefinite" path="M731,122 V262 H412 V236" keyPoints="0;1;1" keyTimes="0;0.55;1" calcMode="linear"/><animate attributeName="opacity" dur="6s" begin="0.5s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.55;0.6;1"/></circle>
+<circle r="4.5" class="packet intelbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="2.0s"/><animateMotion dur="6s" begin="2.0s" repeatCount="indefinite" path="M731,122 V262 H412 V236" keyPoints="0;1;1" keyTimes="0;0.55;1" calcMode="linear"/><animate attributeName="opacity" dur="6s" begin="2.0s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.55;0.6;1"/></circle>
+<circle r="4" class="packet mutedbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="0s"/><animateMotion dur="3s" begin="0s" repeatCount="indefinite" path="M600,170 V330 H740"/></circle>
+<circle r="4" class="packet mutedbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="1s"/><animateMotion dur="3s" begin="1s" repeatCount="indefinite" path="M600,170 V330 H740"/></circle>
+<circle r="4" class="packet mutedbg" visibility="hidden"><set attributeName="visibility" to="visible" begin="2s"/><animateMotion dur="3s" begin="2s" repeatCount="indefinite" path="M600,170 V330 H740"/></circle>
+</svg>
