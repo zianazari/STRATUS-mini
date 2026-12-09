@@ -17,8 +17,6 @@ It is a portfolio project for cyber defence of uncrewed systems, built around th
 of the EDF project STRATUS: Threat Sensing, Threat Intelligence and Situational Awareness. The
 data is simulated and the project says so throughout; see [Limitations](#limitations).
 
-![Grafana dashboard during make attack](docs/img/dashboard.png)
-
 ## Technology
 
 <p align="left">
@@ -131,6 +129,17 @@ make down                                 # stop (data kept); make nuke deletes 
 
 Smaller pieces: `make sensor` and `make scenario NAME=gps-dragoff` run without Docker, and
 `make help` lists every target.
+
+### The dashboard
+
+<p align="center">
+  <img src="docs/img/dashboard.png" width="100%"
+       alt="Grafana dashboard right after make attack: 4 drones reporting, 29 detections in 15 minutes, a drones table with last seen, battery, swarm deviation, distance outside the fence and alerts per drone, an active telemetry-replay alert, detections per minute by rule and by sender, swarm deviation per drone, frames per second, and MISP push and blocklist panels.">
+</p>
+
+Grafana right after `make attack`: the swarm is healthy again, the attacks show as detections per
+rule and per sender, the 250 m spikes are the spoofed positions, and the purple frame-rate spike is
+the heartbeat flood.
 
 ## What it detects
 
