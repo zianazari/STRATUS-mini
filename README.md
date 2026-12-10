@@ -29,7 +29,7 @@ data is simulated and the project says so throughout; see [Limitations](#limitat
 
 | Part | Built with |
 |---|---|
-| Sensor and swarm simulator | Go 1.26, standard library first; gomavlib for the MAVLink 2 common dialect; distroless Docker image |
+| Sensor and swarm simulator | Go 1.27, standard library first; gomavlib for the MAVLink 2 common dialect; distroless Docker image |
 | Detection rules | YAML rules with JSON fixtures, run by the Go engine; ATT&CK for ICS IDs checked against MITRE's STIX data |
 | Threat intelligence | MISP 2.5.54 (official misp-docker images) over its REST API, client written in Go with the standard library |
 | Situational awareness | Prometheus 3 (text exposition written with the standard library, alert rules) and a provisioned Grafana 13 dashboard |
@@ -90,7 +90,7 @@ file, MISP and memory sinks combine freely (`SINK=file,misp`).
 
 ## Run it
 
-You need Go 1.26 or newer. With an older local Go, the `go` command downloads 1.26 by itself
+You need Go 1.27 or newer. With an older local Go, the `go` command downloads 1.27 by itself
 (`GOTOOLCHAIN=auto`, the default). Docker is only needed for the full stack, which uses about
 2 GB of RAM (measured: MariaDB and MISP take most of it).
 

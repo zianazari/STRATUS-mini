@@ -1,5 +1,5 @@
 # Build context: the repository root (the image needs rules and config too).
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY sensor/go.mod sensor/go.sum sensor/
 RUN cd sensor && go mod download
