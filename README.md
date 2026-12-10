@@ -1,4 +1,4 @@
-# STRATUS-mini
+# <img src="docs/assets/stratus-mini-icon.svg" alt="" height="36" align="top"> STRATUS-mini
 
 A small, runnable prototype of cyber-physical threat detection for a drone swarm.
 
