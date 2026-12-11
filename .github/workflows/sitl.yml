@@ -1,0 +1,40 @@
+# PX4 SITL: four real PX4 autopilots (official px4io/px4-sitl image, SIH
+# physics) fly the formation while simulator sitl runs the network attacks
+# and benign scenarios against them. Started by hand (Actions -> sitl ->
+# Run workflow): it pulls the PX4 image and takes several minutes, so the
+# normal CI stays fast. No MISP: the sensor uses SINK=file and the seed
+# blocklist (deploy/sitl/ci.compose.yml).
+name: sitl
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  px4-sitl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose -f docker-compose.yml -f deploy/sitl/ci.compose.yml --profile sitl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: simulator/go.sum
+      - name: start the sensor, the radio channel, the ground station and four PX4 instances
+        run: |
+          cp .env.example .env   # compose needs the variables; MISP itself is not started
+          $COMPOSE up -d --build sensor radio gcs px4-1 px4-2 px4-3 px4-4
+      - name: make sitl-attack
+        run: make sitl-attack
+      - name: ground station and PX4 logs
+        if: always()
+        run: |
+          curl -s http://127.0.0.1:8090/status || true
+          $COMPOSE logs --no-color --tail=80 gcs radio sensor px4-1
+      - name: stop
+        if: always()
+        run: $COMPOSE down --volumes

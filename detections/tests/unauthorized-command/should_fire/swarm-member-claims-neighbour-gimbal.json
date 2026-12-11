@@ -1,0 +1,7 @@
+{
+  "description": "bravo sends MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE to delta (sysid 4), making itself the controller of delta's gimbal. PX4 only ever sends this command to its own system ID.",
+  "frames": [
+    {"t": 0.0, "src": "172.22.0.7:40002", "sysid": 2, "compid": 1, "seq": 10, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.2, "src": "172.22.0.7:40002", "sysid": 2, "compid": 1, "seq": 11, "msg": "COMMAND_LONG", "fields": {"command": "MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE", "param1": 2, "param2": 1, "param3": -1, "param4": -1, "target_system": 4, "target_component": 0}}
+  ]
+}

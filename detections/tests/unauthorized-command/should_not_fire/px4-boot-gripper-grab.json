@@ -1,0 +1,7 @@
+{
+  "description": "PX4 boots and broadcasts MAV_CMD_DO_GRIPPER GRAB (param2 = 1, target 0/0) to its own payload. Frame copied from PX4 v1.18.0 SITL; before this case the rule raised an alert for every drone at start-up.",
+  "frames": [
+    {"t": 0.0, "src": "172.22.0.7:46121", "sysid": 1, "compid": 1, "seq": 40, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_STANDBY", "mavlink_version": 3}},
+    {"t": 0.4, "src": "172.22.0.7:46121", "sysid": 1, "compid": 1, "seq": 41, "msg": "COMMAND_LONG", "fields": {"command": "MAV_CMD_DO_GRIPPER", "param1": 0, "param2": 1, "target_system": 0, "target_component": 0}}
+  ]
+}

@@ -13,6 +13,10 @@ neighbours. It runs YAML detection rules that each come with test fixtures. Aler
 
 An analyst's MISP blocklist flows back into detection.
 
+The same sensor also runs against four real PX4 autopilots in software-in-the-loop (SITL). PX4's
+traffic exposed two false positives that the simulator never produced; both are fixed and kept
+as fixtures. See [docs/sitl.md](docs/sitl.md).
+
 It is a portfolio project for cyber defence of uncrewed systems, built around the three areas
 of the EDF project STRATUS: Threat Sensing, Threat Intelligence and Situational Awareness. The
 data is simulated and the project says so throughout; see [Limitations](#limitations).
@@ -22,6 +26,7 @@ data is simulated and the project says so throughout; see [Limitations](#limitat
 <p align="left">
   <img src="https://skillicons.dev/icons?i=go,docker,prometheus,grafana,githubactions,linux,bash&theme=dark" alt="Go, Docker, Prometheus, Grafana, GitHub Actions, Linux and Bash" />
   <img src="https://img.shields.io/badge/MAVLink%202-0B3D91?style=for-the-badge" alt="MAVLink 2" />
+  <img src="https://img.shields.io/badge/PX4%20SITL-1.18-2E6DB4?style=for-the-badge" alt="PX4 SITL 1.18" />
   <img src="https://img.shields.io/badge/MISP%202.5-1F5D8C?style=for-the-badge" alt="MISP 2.5" />
   <img src="https://img.shields.io/badge/ATT%26CK%20for%20ICS-C8102E?style=for-the-badge" alt="MITRE ATT&CK for ICS" />
   <img src="https://img.shields.io/badge/YAML%20rules-CB171E?style=for-the-badge&logo=yaml&logoColor=white" alt="YAML rules" />
@@ -33,7 +38,8 @@ data is simulated and the project says so throughout; see [Limitations](#limitat
 | Detection rules | YAML rules with JSON fixtures, run by the Go engine; ATT&CK for ICS IDs checked against MITRE's STIX data |
 | Threat intelligence | MISP 2.5.54 (official misp-docker images) over its REST API, client written in Go with the standard library |
 | Situational awareness | Prometheus 3 (text exposition written with the standard library, alert rules) and a provisioned Grafana 13 dashboard |
-| Stack and CI | Docker Compose, Make, GitHub Actions (gofmt, vet, race detector, fuzzing, live attack replay, promtool) |
+| Real autopilots | PX4 v1.18.0 SITL (official `px4io/px4-sitl` image, SIH physics), flown in offboard mode by a Go ground station over a simulated broadcast radio channel |
+| Stack and CI | Docker Compose, Make, GitHub Actions (gofmt, vet, race detector, fuzzing, live attack replay, promtool; PX4 SITL as a manual workflow) |
 
 ## How it maps to STRATUS
 
@@ -42,6 +48,7 @@ data is simulated and the project says so throughout; see [Limitations](#limitat
 | **Threat Sensing** | Decodes MAVLink 2 from UDP and survives malformed input (fuzzed). Enriches each frame with sequence/clock history, heartbeat rates, kinematics, the geofence, and a **swarm-consistency check of each drone against its neighbours**. Seven YAML rules, each with should-fire and should-not-fire fixtures, mapped to verified ATT&CK for ICS IDs. | [sensor/](sensor/), [detections/](detections/) |
 | **Threat Intelligence** | Pushes each alert to MISP over its REST API, written in Go: one event per rule per day, TLP and ATT&CK galaxy tags, sysid and IP attributes, sightings on repeats. Pulls the analyst-curated blocklist back every 30 s and matches every frame against it. Observations and vetted indicators are kept apart, so the sensor cannot blocklist its own sender. | [sensor/internal/misp/](sensor/internal/misp/), [docs/misp.md](docs/misp.md) |
 | **Situational Awareness** | `/metrics` for Prometheus: per-drone last seen, battery, swarm deviation, distance outside the fence, speed; alerts by rule, severity and sender; MISP push/pull health. A provisioned Grafana dashboard and Prometheus alert rules (detections, silent drones, MISP failures) show what is happening now. | [sensor/internal/metrics/](sensor/internal/metrics/), [deploy/](deploy/) |
+| **Validation on PX4** | Four PX4 SITL autopilots fly the formation; nine network attacks and benign scenarios run against them, and PX4 really obeys an injected landing. Real PX4 frames are rule fixtures. | [docs/sitl.md](docs/sitl.md), [simulator/sitl/](simulator/sitl/) |
 | **Integration** | Docker Compose: sensor, MISP (official images, pinned), Prometheus, Grafana. Secrets in `.env`, generated, never committed. `make` targets for everything; CI on GitHub Actions. | [docker-compose.yml](docker-compose.yml), [Makefile](Makefile) |
 
 ## Architecture
@@ -67,8 +74,14 @@ flowchart LR
     swarm["4 drones + ground station<br/>HEARTBEAT, GLOBAL_POSITION_INT,<br/>SYS_STATUS, COMMAND_LONG"]
     scen["attack and benign<br/>scenarios"]
   end
+  subgraph sitl["or: PX4 SITL (make sitl)"]
+    px4["4 × PX4 v1.18.0 (SIH)<br/>+ ground station (offboard)"]
+    radio["radio channel<br/>(broadcast hub + tap)"]
+    px4 <--> radio
+  end
   swarm -- "MAVLink 2 / UDP" --> ingest
   scen -- "MAVLink 2 / UDP" --> ingest
+  radio -- "copy of all traffic" --> ingest
   subgraph sensor["sensor (Go): pipes and filters"]
     ingest --> normalize --> enrich --> detect --> sinks
     rules[("YAML rules<br/>+ fixtures")] -.-> detect
@@ -95,7 +108,7 @@ You need Go 1.27 or newer. With an older local Go, the `go` command downloads 1.
 2 GB of RAM (measured: MariaDB and MISP take most of it).
 
 ```bash
-make test        # go vet, unit tests, all 41 detection fixtures. No Docker, no MISP.
+make test        # go vet, unit tests, all 47 detection fixtures. No Docker, no MISP.
 make attack      # 14 scenarios live over UDP. FAILS on any missed attack, any alert on benign
                  # traffic, or a sensor that crashes or stops answering (about 3 minutes).
 ```
@@ -125,6 +138,15 @@ The analyst loop in MISP:
 make misp-block SYSID=66                  # list the command injector in MISP
 make scenario NAME=command-injection      # within 30 s, known-bad-sender fires too
 make down                                 # stop (data kept); make nuke deletes the volumes
+```
+
+Real autopilots instead of the simulator. The four PX4 instances, the radio channel and the ground
+station add about 70 MB of RAM to the stack (measured); the PX4 image is 173 MB:
+
+```bash
+make sitl          # the stack plus four PX4 SITL drones, the radio channel and the ground station
+make sitl-status   # formed up after about a minute
+make sitl-attack   # 9 scenarios against PX4; FAILS on a miss or a false positive (about 3 minutes)
 ```
 
 Smaller pieces: `make sensor` and `make scenario NAME=gps-dragoff` run without Docker, and
@@ -183,15 +205,16 @@ each rule fires: [docs/runbooks.md](docs/runbooks.md).
 ```
 sensor/                 Go module: the sensor
   cmd/sensor            UDP in, pipeline, HTTP: /healthz /stats /alerts /metrics
-  cmd/detect            fixture runner (make test) and single-fixture explainer
+  cmd/detect            fixture runner (make test), single-fixture explainer, live capture to fixture
   cmd/mispctl           MISP setup, blocklist, status
   internal/             ingest, mav, normalize, enrich, detect, sink, notify, pipeline,
                         intel, misp, metrics, config, ruletest
-simulator/              Go module: swarm, scenarios, attack harness (make attack)
+simulator/              Go module: swarm, scenarios, attack harness (make attack);
+                        PX4 SITL radio channel, ground station and harness (make sitl-attack)
 detections/             rules/*.yaml, tests/<rule>/should_fire|should_not_fire/*.json
 config/                 mission (swarm, slots, geofence, thresholds) and offline intel seed
-deploy/                 sensor Dockerfile, Prometheus config and alert rules, Grafana provisioning
-docs/                   MISP integration, runbooks
+deploy/                 Dockerfiles, PX4 entrypoint, Prometheus config and alert rules, Grafana provisioning
+docs/                   MISP integration, PX4 SITL findings, runbooks
 ```
 
 The layout follows [falcon](https://github.com/zianazari/falcon), my earlier industrial
@@ -212,6 +235,9 @@ Makefile and Docker.
 - **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs a gofmt check, `make test`,
   the race detector, 30 s of fuzzing, `make attack`, `docker compose config`, `promtool check`
   and the sensor image build. CI never needs MISP or Docker Compose to be running.
+- **PX4 SITL:** [.github/workflows/sitl.yml](.github/workflows/sitl.yml) runs `make sitl-attack`
+  against four PX4 instances without MISP. It is started by hand, because it pulls the PX4
+  image and takes several minutes.
 
 Dependencies are kept small: the sensor imports
 [gomavlib](https://github.com/bluenviron/gomavlib) (MAVLink dialect) and yaml.v3, nothing else.
@@ -221,11 +247,14 @@ The MISP client and the Prometheus exporter use the standard library.
 
 This is a prototype built to show an approach. Before relying on any of it, read these:
 
-- **Simulated data only.** The sensor has never seen a real drone, real radio link, PX4 or
-  ArduPilot. There is no SITL (software-in-the-loop) yet. Real autopilots send dozens more
-  message types, at other rates and with other noise. The thresholds (30 m/s implied speed,
-  10 m drift, 35 m swarm deviation) are tuned to this simulator and would need re-tuning on
-  real flight logs.
+- **No real drone, no real radio.** The sensor has run against four PX4 autopilots in SITL
+  (simulated physics, a perfect UDP "radio"), never against a drone in flight, a real radio
+  link or ArduPilot. On PX4 the rules kept a wide margin: the largest values seen were 9.5 m/s
+  implied speed (threshold 30), 2.1 m drift (10) and 3.8 m swarm deviation (35). They are
+  still not validated on real flight logs, with wind, multipath and real link loss.
+- **GNSS spoofing is only tested in the Go simulator.** PX4 reports its EKF estimate, not the
+  raw fix, so spoofing a PX4 drone needs a rule that compares `GPS_RAW_INT` with it
+  ([docs/sitl.md](docs/sitl.md)).
 - **Horizontal only.** Kinematic and swarm checks ignore altitude. The swarm check needs at
   least two fresh neighbours and a moving formation, and a planned formation change that is
   not in `config/mission.yaml` will look like an attack.

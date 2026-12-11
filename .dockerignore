@@ -2,5 +2,4 @@
 .data
 .env
 bin
-simulator
 *.test

@@ -44,11 +44,11 @@ up: env ## Start the stack, wait for MISP, then set it up (first start takes sev
 	@echo "sensor:  http://127.0.0.1:8080/stats and /metrics   Prometheus: http://127.0.0.1:9090"
 	@echo "next:    make attack"
 
-down: ## Stop the stack (keeps MISP's data)
-	docker compose down
+down: ## Stop the stack, PX4 SITL included (keeps MISP's data)
+	docker compose --profile sitl down
 
 nuke: ## Stop the stack and DELETE its volumes (MISP database, sensor data)
-	docker compose down --volumes
+	docker compose --profile sitl down --volumes
 
 logs: ## Follow the sensor's log (all services: docker compose logs -f)
 	docker compose logs -f sensor
@@ -64,6 +64,24 @@ misp-status: ## Show the blocklist the sensor pulls from MISP
 
 misp-block: ## Put a sender on the MISP blocklist: make misp-block SYSID=66 (or IP=a.b.c.d)
 	@$(MISPCTL) block $(if $(SYSID),-sysid $(SYSID)) $(if $(IP),-ip $(IP)) -comment "listed by an analyst with make misp-block"
+
+## ---- PX4 SITL: four real PX4 autopilots instead of the Go simulator (docs/sitl.md) ----
+.PHONY: sitl sitl-attack sitl-status sitl-capture
+sitl: up ## make up + four PX4 SITL drones, the radio channel and the ground station that flies them
+	docker compose --profile sitl up -d --build
+	@echo "PX4 SITL: the ground station takes off and forms up in about a minute: make sitl-status"
+	@echo "next:     make sitl-attack"
+
+sitl-attack: ## Attack and benign scenarios against the PX4 swarm; FAIL on a miss, a false positive or a crash
+	go run ./simulator sitl $(if $(ONLY),-only $(ONLY))
+
+sitl-status: ## What the ground station sees: mode, altitude and slot error per drone
+	@curl -sf http://127.0.0.1:8090/status | jq -r '"phase \(.phase), formation ready: \(.ready), route \(.route_s) s at \(.formation_speed_mps) m/s", (.drones[] | "  \(.sysid) \(.name)\t\(.mode)\tarmed=\(.armed)\talt=\(.alt_rel_m) m\tslot error=\(.slot_error_m) m\tspeed=\(.speed_mps) m/s\tclock=\(.clock_rate)")' \
+		|| echo "no ground station on :8090: run make sitl"
+
+sitl-capture: ## Record live PX4 traffic as a fixture: make sitl-capture OUT=file.json [SECONDS=10]
+	@test -n "$(OUT)" || { echo "usage: make sitl-capture OUT=detections/tests/<rule>/should_not_fire/<name>.json"; exit 2; }
+	cd sensor && go run ./cmd/detect capture -duration $(or $(SECONDS),10)s -description "PX4 v1.18.0 SITL swarm in formation flight, recorded with make sitl-capture" -o $(abspath $(OUT))
 
 ## ---- Local demo (no Docker) ----
 .PHONY: sensor sim scenario scenarios alerts

@@ -43,3 +43,21 @@ func TestSendIncrementsAndWrapsSeq(t *testing.T) {
 		t.Fatalf("seqs = %v", seqs)
 	}
 }
+
+func TestDecodeRoundTrip(t *testing.T) {
+	a, _ := Encode(3, 1, 7, &common.MessageHeartbeat{Type: common.MAV_TYPE_QUADROTOR})
+	b, _ := Encode(255, 190, 9, &common.MessageCommandAck{Command: common.MAV_CMD_NAV_LAND})
+	frames, err := Decode(append(a, b...))
+	if err != nil || len(frames) != 2 {
+		t.Fatalf("frames %d, err %v", len(frames), err)
+	}
+	if f := frames[1]; f.SysID != 255 || f.CompID != 190 || f.Seq != 9 {
+		t.Fatalf("second frame %+v", f)
+	}
+	if _, ok := frames[0].Msg.(*common.MessageHeartbeat); !ok {
+		t.Fatalf("first frame is %T", frames[0].Msg)
+	}
+	if _, err := Decode([]byte("not mavlink")); err == nil {
+		t.Fatal("garbage decoded without error")
+	}
+}

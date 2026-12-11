@@ -39,11 +39,21 @@ type Event struct {
 	Geo   *Geo        `json:"geo,omitempty"`
 	Swarm *Swarm      `json:"swarm,omitempty"`
 	Intel *Intel      `json:"intel,omitempty"`
+	Cmd   *Command    `json:"cmd,omitempty"`
 }
 
 // Intel is set when the sender matches a known-bad indicator: from MISP
 // (analyst-curated, to_ids) or from the offline seed file. It is nil for
 // senders that are not listed.
+// Command says whom a command-type message is addressed to, compared with
+// the sender's own system ID (a rule cannot compare two fields).
+type Command struct {
+	// Target is "self" (target_system == sender's sysid: the aircraft talks
+	// to its own components, e.g. its gimbal), "broadcast" (target_system 0)
+	// or "other".
+	Target string `json:"target"`
+}
+
 type Intel struct {
 	Listed      bool   `json:"listed"`
 	IPListed    bool   `json:"ip_listed"`

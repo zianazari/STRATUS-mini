@@ -5,8 +5,11 @@
 package link
 
 import (
+	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 
 	"github.com/bluenviron/gomavlib/v4/pkg/dialect"
@@ -37,6 +40,11 @@ func Dial(target string, sysID, compID uint8) (*Sender, error) {
 		return nil, err
 	}
 	return &Sender{SysID: sysID, CompID: compID, conn: conn}, nil
+}
+
+// FromConn wraps an open socket.
+func FromConn(conn net.Conn, sysID, compID uint8) *Sender {
+	return &Sender{SysID: sysID, CompID: compID, conn: conn}
 }
 
 // Send writes msg with the next sequence number.
@@ -78,4 +86,30 @@ func Encode(sysID, compID, seq uint8, msg message.Message) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// Frame is one decoded MAVLink frame.
+type Frame struct {
+	SysID, CompID, Seq uint8
+	Msg                message.Message // *message.MessageRaw if the ID is not in the dialect
+}
+
+// Decode parses the frames in one datagram, stopping at the first error.
+func Decode(data []byte) ([]Frame, error) {
+	r := &frame.Reader{BufByteReader: bufio.NewReaderSize(bytes.NewReader(data), 512), DialectRW: dialectRW}
+	if err := r.Initialize(); err != nil {
+		return nil, err
+	}
+	var out []Frame
+	for {
+		fr, err := r.Read()
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		out = append(out, Frame{SysID: fr.GetSystemID(), CompID: fr.GetComponentID(),
+			Seq: fr.GetSequenceNumber(), Msg: fr.GetMessage()})
+	}
 }

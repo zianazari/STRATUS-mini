@@ -107,3 +107,29 @@ func TestOutOfOrderAndGaps(t *testing.T) {
 		t.Fatalf("after reset: %+v", next.Kin)
 	}
 }
+
+func TestCommandTarget(t *testing.T) {
+	e := New(mission())
+	for _, c := range []struct {
+		sysid  int
+		msg    string
+		target uint8
+		want   string // "" = no cmd block
+	}{
+		{4, "COMMAND_LONG", 4, "self"},
+		{1, "COMMAND_LONG", 0, "broadcast"},
+		{66, "COMMAND_INT", 2, "other"},
+		{255, "SET_POSITION_TARGET_GLOBAL_INT", 3, "other"},
+		{2, "COMMAND_ACK", 255, ""}, // a reply, not a command
+	} {
+		ev := &event.Event{SysID: c.sysid, Msg: c.msg, Fields: map[string]any{"target_system": c.target}}
+		e.Enrich(ev)
+		got := ""
+		if ev.Cmd != nil {
+			got = ev.Cmd.Target
+		}
+		if got != c.want {
+			t.Errorf("sysid %d %s to %d: cmd.target %q, want %q", c.sysid, c.msg, c.target, got, c.want)
+		}
+	}
+}

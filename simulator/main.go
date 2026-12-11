@@ -8,6 +8,14 @@
 //	simulator attack   [-target ADDR] [-api URL] [-only a,b]
 //	                   every scenario against a running sensor; exit 1 on any
 //	                   missed attack, false positive or sensor crash
+//
+// PX4 SITL (docs/sitl.md):
+//
+//	simulator radio    [-listen :14550] [-tap sensor:14550]   the shared radio channel
+//	simulator gcs      [-radio radio:14550] [-http :8090]     ground station: fly the PX4 swarm
+//	simulator homes                                           PX4 home position of each drone
+//	simulator sitl     [-radio ADDR] [-api URL] [-gcs URL] [-only a,b]
+//	                   attack and benign scenarios against the PX4 swarm
 package main
 
 import (
@@ -20,8 +28,12 @@ import (
 	"syscall"
 	"time"
 
+	"stratus-mini/simulator/gcs"
+	"stratus-mini/simulator/radio"
 	"stratus-mini/simulator/scenario"
 	"stratus-mini/simulator/sim"
+	"stratus-mini/simulator/sitl"
+	"stratus-mini/simulator/swarm"
 	"stratus-mini/simulator/verify"
 )
 
@@ -44,6 +56,14 @@ func main() {
 		err = cmdRun(ctx, os.Args[2:], true)
 	case "attack":
 		err = cmdAttack(ctx, os.Args[2:])
+	case "radio":
+		err = cmdRadio(ctx, os.Args[2:])
+	case "gcs":
+		err = cmdGCS(ctx, os.Args[2:])
+	case "homes":
+		cmdHomes()
+	case "sitl":
+		err = cmdSITL(ctx, os.Args[2:])
 	default:
 		usage()
 	}
@@ -58,7 +78,11 @@ func usage() {
   simulator list
   simulator run      [-target 127.0.0.1:14550] [-duration 0]
   simulator scenario [-target 127.0.0.1:14550] [-duration 25s] [-start 8s] NAME
-  simulator attack   [-target 127.0.0.1:14550] [-api http://127.0.0.1:8080] [-only name,name]`)
+  simulator attack   [-target 127.0.0.1:14550] [-api http://127.0.0.1:8080] [-only name,name]
+  simulator radio    [-listen :14550] [-tap sensor:14550]
+  simulator gcs      [-radio radio:14550] [-http :8090]
+  simulator homes
+  simulator sitl     [-radio 127.0.0.1:14560] [-api http://127.0.0.1:8080] [-gcs http://127.0.0.1:8090] [-only name,name]`)
 	os.Exit(2)
 }
 
@@ -218,4 +242,74 @@ func cmdAttack(ctx context.Context, args []string) error {
 	}
 	fmt.Printf("\nall %d scenarios passed: every attack detected, no false positives, sensor healthy\n", len(scenarios))
 	return nil
+}
+
+func cmdRadio(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("radio", flag.ExitOnError)
+	listen := fs.String("listen", ":14550", "address the stations send to")
+	tap := fs.String("tap", envOr("SENSOR_UDP", ""), "sensor UDP address that gets a copy of everything (empty: none)")
+	_ = fs.Parse(args)
+	h, err := radio.Listen(radio.Options{Listen: *listen, Tap: *tap, Log: os.Stdout})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("radio channel on %s, copy to sensor %q\n", h.Addr(), *tap)
+	go func() {
+		tk := time.NewTicker(30 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tk.C:
+				fmt.Printf("radio: received %d, forwarded %d, copied to sensor %d, errors %d\n",
+					h.Stats.Received.Load(), h.Stats.Forwarded.Load(), h.Stats.Tapped.Load(), h.Stats.Errors.Load())
+			}
+		}
+	}()
+	return h.Run(ctx)
+}
+
+func cmdGCS(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("gcs", flag.ExitOnError)
+	radioAddr := fs.String("radio", envOr("RADIO_UDP", "127.0.0.1:14560"), "radio channel UDP address")
+	httpAddr := fs.String("http", ":8090", "status API address (GET /status)")
+	_ = fs.Parse(args)
+	g, err := gcs.New(gcs.Options{Radio: *radioAddr, HTTP: *httpAddr, Log: os.Stdout})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("ground station (sysid %d) on the radio channel %s, status on %s/status\n", gcs.SysID, *radioAddr, *httpAddr)
+	return g.Run(ctx)
+}
+
+// cmdHomes prints where each PX4 instance starts: its formation slot at the
+// start of the route, so the drones take off already in formation.
+func cmdHomes() {
+	for _, d := range swarm.Formation() {
+		n, e := d.TruePosition(0)
+		lat, lon := swarm.LatLon(n, e)
+		fmt.Printf("sysid %d %-8s PX4_HOME_LAT=%.7f PX4_HOME_LON=%.7f\n", d.SysID, d.Name, float64(lat)/1e7, float64(lon)/1e7)
+	}
+}
+
+func cmdSITL(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("sitl", flag.ExitOnError)
+	radioAddr := fs.String("radio", envOr("RADIO_UDP", "127.0.0.1:14560"), "radio channel UDP address")
+	api := fs.String("api", envOr("SENSOR_API", "http://127.0.0.1:8080"), "sensor HTTP API")
+	gcsAPI := fs.String("gcs", envOr("GCS_API", "http://127.0.0.1:8090"), "ground station status API")
+	onlyFlag := fs.String("only", "", "comma-separated scenario names (default: all)")
+	list := fs.Bool("list", false, "list the SITL scenarios and exit")
+	_ = fs.Parse(args)
+	if *list {
+		for _, s := range sitl.Scenarios() {
+			fmt.Printf("%-18s %-6s %s\n", s.Name, s.Kind, s.Description)
+		}
+		return nil
+	}
+	var only []string
+	if *onlyFlag != "" {
+		only = strings.Split(*onlyFlag, ",")
+	}
+	return sitl.Run(ctx, sitl.Options{Radio: *radioAddr, SensorAPI: *api, GCSAPI: *gcsAPI, Only: only, Log: os.Stdout})
 }

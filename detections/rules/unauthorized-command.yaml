@@ -25,3 +25,28 @@ match:
     - not:
         field: src.role
         equals: gcs
+    # PX4 broadcasts COMMAND_LONG MAV_CMD_DO_GRIPPER with param2 = 1 (GRAB,
+    # target 0/0) to its own payload when it boots; measured in PX4 v1.18.0
+    # SITL (docs/sitl.md). That one command from a swarm member is expected.
+    # A release (param2 = 0) still fires: on a shared radio every drone hears
+    # the broadcast, so it could drop the payload of the whole swarm.
+    - not:
+        all:
+          - field: src.role
+            equals: swarm
+          - field: fields.command
+            equals: MAV_CMD_DO_GRIPPER
+          - field: fields.param2
+            equals: 1
+    # PX4 also sends MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE to its own system
+    # ID at boot and on every mode change (an injected NAV_LAND included):
+    # the autopilot claiming its own gimbal. Allowed only when addressed to
+    # itself; to another drone it would hand over that drone's gimbal.
+    - not:
+        all:
+          - field: src.role
+            equals: swarm
+          - field: fields.command
+            equals: MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE
+          - field: cmd.target
+            equals: self

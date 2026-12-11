@@ -1,0 +1,7 @@
+{
+  "description": "charlie broadcasts MAV_CMD_DO_GRIPPER RELEASE (param2 = 0) to every system. On a shared radio every drone hears it; only the boot-time GRAB is expected from a drone.",
+  "frames": [
+    {"t": 0.0, "src": "172.22.0.7:56281", "sysid": 3, "compid": 1, "seq": 200, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.5, "src": "172.22.0.7:56281", "sysid": 3, "compid": 1, "seq": 201, "msg": "COMMAND_LONG", "fields": {"command": "MAV_CMD_DO_GRIPPER", "param1": 0, "param2": 0, "target_system": 0, "target_component": 0}}
+  ]
+}

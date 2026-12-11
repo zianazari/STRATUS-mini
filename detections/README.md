@@ -71,6 +71,7 @@ Every event is one MAVLink frame.
 | `kin.*` | enrich | on `GLOBAL_POSITION_INT` from a drone with a recent previous position: `dt_s`, `step_m`, `implied_speed_mps`, `reported_speed_mps`, `drift_m`, `window_s` |
 | `geo.inside`, `geo.outside_m`, `geo.alt_rel_m`, `geo.above_ceiling_m` | enrich | swarm positions against `geofence` |
 | `swarm.neighbours`, `swarm.deviation_m`, `swarm.heading_deg` | enrich | swarm positions against neighbours and formation slots (set with at least 2 fresh neighbours while moving) |
+| `cmd.target` | enrich | on a command-type message: `self` (addressed to the sender's own sysid), `broadcast` (`target_system` 0) or `other` |
 | `intel.listed`, `intel.ip_listed`, `intel.sysid_listed`, `intel.source`, `intel.ref`, `intel.comment` | enrich | every frame whose source IP or sysid is on the known-bad list (MISP pull or `INTEL_FILE`); absent otherwise. Fixtures run against `config/intel-seed.yaml` |
 
 `kin.drift_m` is the distance between where the drone says it is and where its own reported
@@ -116,9 +117,14 @@ in cm/s, `alt` in mm, `time_boot_ms` in ms.
 ```bash
 # See every frame's enrichment and which rules fire on it
 cd sensor && go run ./cmd/detect run ../detections/tests/gps-spoof-kinematic/should_fire/slow-drift.json
-# Add -v to print each enriched event as JSON
+# Add -v to print each enriched event as JSON, or -summary for per-drone maxima against the thresholds
 make detect-test
+
+# Record real PX4 traffic as a fixture (needs make sitl; see docs/sitl.md)
+make sitl-capture OUT=detections/tests/<rule>/should_not_fire/<name>.json SECONDS=5
 ```
+
+Fixtures named `px4-*` hold frames recorded from PX4 v1.18.0 SITL, not hand-written ones.
 
 Write the `should_not_fire` near-misses first: the benign traffic that looks most like the
 attack (a hard but possible turn, a legitimate ground-station command, packet loss). They

@@ -10,6 +10,7 @@
 //	geo.*    position vs geofence                                GLOBAL_POSITION_INT, swarm
 //	swarm.*  position vs neighbours and formation                GLOBAL_POSITION_INT, swarm
 //	intel.*  sender is a known-bad IP or sysid (MISP, seed file) every frame, only when listed
+//	cmd.*    whom a command is addressed to (self/broadcast/other) messages with a target_system
 //
 // A position whose drone clock is older than one already seen (a replay or a
 // reordered packet) gets link.* but no kin/geo/swarm: it is not where the
@@ -108,6 +109,16 @@ func (e *Enricher) Enrich(ev *event.Event) {
 	}
 
 	e.link(ev)
+	if t, ok := num(ev.Fields["target_system"]); ok && isCommand(ev.Msg) {
+		switch {
+		case t == 0:
+			ev.Cmd = &event.Command{Target: "broadcast"}
+		case int(t) == ev.SysID:
+			ev.Cmd = &event.Command{Target: "self"}
+		default:
+			ev.Cmd = &event.Command{Target: "other"}
+		}
+	}
 	if ev.Msg == "HEARTBEAT" {
 		e.rate(ev)
 	}
@@ -151,8 +162,19 @@ func toSample(f map[string]any) (sample, bool) {
 	return sample{t: tb / 1000, lat: lat / 1e7, lon: lon / 1e7, vn: vx / 100, ve: vy / 100, altRel: rel / 1000}, true
 }
 
+// isCommand: the message types unauthorized-command looks at.
+func isCommand(msg string) bool {
+	switch msg {
+	case "COMMAND_LONG", "COMMAND_INT", "SET_MODE", "SET_POSITION_TARGET_LOCAL_NED", "SET_POSITION_TARGET_GLOBAL_INT":
+		return true
+	}
+	return false
+}
+
 func num(v any) (float64, bool) {
 	switch n := v.(type) {
+	case uint8:
+		return float64(n), true
 	case int16:
 		return float64(n), true
 	case int32:

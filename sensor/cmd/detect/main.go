@@ -2,6 +2,8 @@
 //
 //	detect test [flags]           run every rule against its fixtures (the CI gate)
 //	detect run  [flags] FILE.json  replay one fixture and show each frame's enrichment and alerts
+//	detect capture [flags] -o FILE.json
+//	                               record live MAVLink traffic as a fixture (e.g. from PX4 SITL)
 package main
 
 import (
@@ -30,6 +32,8 @@ func main() {
 		err = cmdTest(os.Args[2:])
 	case "run":
 		err = cmdRun(os.Args[2:])
+	case "capture":
+		err = cmdCapture(os.Args[2:])
 	default:
 		usage()
 	}
@@ -40,7 +44,9 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: detect test [-rules DIR] [-tests DIR] [-mission FILE] [-attack FILE] [-intel FILE]\n       detect run [-rules DIR] [-mission FILE] [-intel FILE] [-v] FIXTURE.json")
+	fmt.Fprintln(os.Stderr, `usage: detect test [-rules DIR] [-tests DIR] [-mission FILE] [-attack FILE] [-intel FILE]
+       detect run [-rules DIR] [-mission FILE] [-intel FILE] [-v | -summary] FIXTURE.json
+       detect capture [-join 127.0.0.1:14560] [-duration 10s] [-msgs A,B] [-description TEXT] -o FIXTURE.json`)
 	os.Exit(2)
 }
 
@@ -97,6 +103,7 @@ func cmdRun(args []string) error {
 	missionFile := fs.String("mission", "../config/mission.yaml", "mission config")
 	intelFile := fs.String("intel", "../config/intel-seed.yaml", "known-bad indicators; empty for none")
 	verbose := fs.Bool("v", false, "print every enriched event as JSON")
+	summary := fs.Bool("summary", false, "print per-drone maxima and the alerts instead of every frame")
 	_ = fs.Parse(args)
 	if fs.NArg() != 1 {
 		usage()
@@ -130,6 +137,9 @@ func cmdRun(args []string) error {
 	fmt.Println(fx.Description)
 	fmt.Println()
 	eng := detect.NewEngine(rules)
+	if *summary {
+		return printSummary(eng, events)
+	}
 	for i, ev := range events {
 		line := fmt.Sprintf("#%-3d t=%-6.2f sysid=%-3d seq=%-3d %-20s role=%s", i, ev.TS.Sub(ruletest.Epoch).Seconds(), ev.SysID, ev.Seq, ev.Msg, ev.Src.Role)
 		if k := ev.Kin; k != nil {

@@ -1,0 +1,14 @@
+# Override for the manual PX4 SITL workflow (.github/workflows/sitl.yml):
+# the sensor runs without MISP (SINK=file) and reads the blocklist from the
+# seed file instead of pulling it from MISP. Only the sensor and the sitl
+# services are started, so MISP, Prometheus and Grafana never run in CI.
+#
+#   docker compose -f docker-compose.yml -f deploy/sitl/ci.compose.yml \
+#     --profile sitl up -d --build sensor radio gcs px4-1 px4-2 px4-3 px4-4
+services:
+  sensor:
+    environment:
+      SINK: file
+      MISP_URL: ""
+      MISP_KEY: ""
+      INTEL_FILE: /app/config/intel-seed.yaml

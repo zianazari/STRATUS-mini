@@ -13,6 +13,19 @@
 #
 # Secrets come from .env (make env). Start with make up; MISP needs several
 # minutes on first start.
+#
+# Profile "sitl" (make sitl) adds four PX4 autopilots (official image,
+# SIH physics, no Gazebo), the radio channel they share and the ground
+# station that flies them. See docs/sitl.md.
+
+x-px4: &px4
+  image: px4io/px4-sitl:v1.18.0
+  profiles: [sitl]
+  restart: unless-stopped
+  depends_on: [radio]
+  entrypoint: ["/bin/sh", "/stratus/entrypoint.sh"]
+  volumes:
+    - ./deploy/px4/entrypoint.sh:/stratus/entrypoint.sh:ro
 
 x-misp-core-volumes: &misp-core-volumes
   - misp_configs:/var/www/MISP/app/Config/
@@ -186,6 +199,43 @@ services:
       BASE_URL: ${BASE_URL:-http://localhost:8088}
       FASTCGI_LISTEN: misp-core:9002
       FASTCGI_LISTEN_STATUS: misp-core:9003
+
+  # ---- profile sitl: PX4 SITL swarm ----
+  radio:
+    build:
+      context: .
+      dockerfile: deploy/simulator.Dockerfile
+    image: stratus-mini/simulator:dev
+    profiles: [sitl]
+    restart: unless-stopped
+    depends_on: [sensor]
+    command: ["radio", "-listen", ":14550", "-tap", "sensor:14550"]
+    ports:
+      - "127.0.0.1:14560:14550/udp"   # make sitl-attack joins the channel here
+
+  gcs:
+    image: stratus-mini/simulator:dev
+    profiles: [sitl]
+    restart: unless-stopped
+    depends_on: [radio]
+    command: ["gcs", "-radio", "radio:14550", "-http", ":8090"]
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  # Home positions: the drones' formation slots at the start of the route
+  # (go run ./simulator homes).
+  px4-1:
+    <<: *px4
+    environment: {PX4_INSTANCE: "0", PX4_HOME_LAT: "60.4380000", PX4_HOME_LON: "22.1536457"}
+  px4-2:
+    <<: *px4
+    environment: {PX4_INSTANCE: "1", PX4_HOME_LAT: "60.4378651", PX4_HOME_LON: "22.1533722"}
+  px4-3:
+    <<: *px4
+    environment: {PX4_INSTANCE: "2", PX4_HOME_LAT: "60.4378651", PX4_HOME_LON: "22.1539191"}
+  px4-4:
+    <<: *px4
+    environment: {PX4_INSTANCE: "3", PX4_HOME_LAT: "60.4377302", PX4_HOME_LON: "22.1536457"}
 
 volumes:
   sensor_data:

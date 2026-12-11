@@ -1,0 +1,7 @@
+{
+  "description": "delta, switched to auto.land, sends MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE to its own system ID (PX4 claiming its own gimbal on a mode change). Frame copied from PX4 v1.18.0 SITL, where it raised a false alert.",
+  "frames": [
+    {"t": 0.0, "src": "172.22.0.7:46144", "sysid": 4, "compid": 1, "seq": 90, "msg": "HEARTBEAT", "fields": {"type": "MAV_TYPE_QUADROTOR", "autopilot": "MAV_AUTOPILOT_PX4", "base_mode": "MAV_MODE_FLAG_SAFETY_ARMED | MAV_MODE_FLAG_CUSTOM_MODE_ENABLED", "custom_mode": 100925440, "system_status": "MAV_STATE_ACTIVE", "mavlink_version": 3}},
+    {"t": 0.1, "src": "172.22.0.7:46144", "sysid": 4, "compid": 1, "seq": 91, "msg": "COMMAND_LONG", "fields": {"command": "MAV_CMD_DO_GIMBAL_MANAGER_CONFIGURE", "param1": 4, "param2": 1, "param3": -1, "param4": -1, "target_system": 4, "target_component": 0}}
+  ]
+}
